@@ -140,6 +140,7 @@ The **Stress** tab covers the two stress-related signals the app can track:
 
 - **Raw stress:** the stress levels your wearable reports within the selected dates, shown oldest first in your configured time zone.  
   If the range contains more than 2,000 readings, the chart shows time-bucket averages instead of individual readings.  
+- **Daily stress** plots the lowest, average, and peak readings for each day, calculated from all valid readings in your configured time zone.
   If no data falls in the range, the chart shows *No raw stress data available.*
 - **Daily mood:** a zoomable chart of the mood you log each day, so you can see how it moves across weeks.
 

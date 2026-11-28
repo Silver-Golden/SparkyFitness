@@ -8,6 +8,7 @@ import {
 import '@testing-library/jest-dom';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import Reports from '@/pages/Reports/Reports';
+import type { StressReportResponse } from '@workspace/shared';
 import {
   setWebFeatureChoices,
   setWebFeatureOn,
@@ -64,7 +65,11 @@ const mockRawStressData = jest.fn(
     _endDate: string,
     _timezone: string,
     _enabled: boolean
-  ) => ({ data: undefined, isLoading: false, isError: false })
+  ): {
+    data: StressReportResponse | undefined;
+    isLoading: boolean;
+    isError: boolean;
+  } => ({ data: undefined, isLoading: false, isError: false })
 );
 jest.mock('@/hooks/Settings/useProfile', () => ({
   useProfileQuery: () => ({ data: undefined }),
@@ -184,7 +189,11 @@ jest.mock('@/pages/Reports/HeartRateAnalyticsCard', () => ({
 }));
 jest.mock('@/pages/Reports/StressChart', () => ({
   __esModule: true,
-  default: () => null,
+  default: () => <p>Raw stress chart</p>,
+}));
+jest.mock('@/pages/Reports/DailyStressChart', () => ({
+  __esModule: true,
+  default: () => <p>Daily stress chart</p>,
 }));
 jest.mock('@/pages/Reports/MoodChart', () => ({
   __esModule: true,
@@ -218,6 +227,11 @@ function renderReports() {
 describe('Reports > Medications by address', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRawStressData.mockImplementation(() => ({
+      data: undefined,
+      isLoading: false,
+      isError: false,
+    }));
     mockActingOnBehalf = false;
     mockActiveUserId = 'user-1';
     setWebFeatureChoices({});
@@ -243,6 +257,25 @@ describe('Reports > Medications by address', () => {
       'Europe/Dublin',
       true
     );
+  });
+
+  it('shows the daily stress chart with the raw chart', () => {
+    mockRawStressData.mockReturnValue({
+      data: {
+        aggregated: false,
+        bucketMilliseconds: null,
+        points: [{ time: '2026-01-01T00:00:00Z', stress_level: 5, count: 1 }],
+        daily: [
+          { date: '2026-01-01', minimum: 5, average: 5, maximum: 5, count: 1 },
+        ],
+      },
+      isLoading: false,
+      isError: false,
+    });
+    renderReports();
+    fireEvent.click(screen.getByRole('button', { name: /^stress$/i }));
+    expect(screen.getByText('Raw stress chart')).toBeInTheDocument();
+    expect(screen.getByText('Daily stress chart')).toBeInTheDocument();
   });
 
   describe('All Data selection', () => {

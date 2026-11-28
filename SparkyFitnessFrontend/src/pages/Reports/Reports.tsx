@@ -34,6 +34,7 @@ import RespirationCard from '@/pages/Reports/RespirationCard';
 import HeartRateAnalyticsCard from '@/pages/Reports/HeartRateAnalyticsCard';
 
 import StressChart from '@/pages/Reports/StressChart';
+import DailyStressChart from '@/pages/Reports/DailyStressChart';
 import { debug, info } from '@/utils/logging';
 
 import MoodChart from '@/pages/Reports/MoodChart';
@@ -452,10 +453,22 @@ const Reports = () => {
                   )}
                 </p>
               ) : rawStressData?.points.length ? (
-                <StressChart
-                  title={t('reports.stressChartTitle', 'Raw Stress Levels')}
-                  data={rawStressData}
-                />
+                <>
+                  <StressChart
+                    title={t('reports.stressChartTitle', 'Raw Stress Levels')}
+                    data={rawStressData}
+                  />
+                  {rawStressData.daily ? (
+                    <DailyStressChart data={rawStressData.daily} />
+                  ) : (
+                    <p>
+                      {t(
+                        'reports.stressChart.dailyUnavailable',
+                        'Daily stress trends are unavailable on this server.'
+                      )}
+                    </p>
+                  )}
+                </>
               ) : (
                 <p>
                   {t('reports.noStressData', 'No raw stress data available.')}

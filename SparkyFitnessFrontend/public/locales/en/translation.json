@@ -5870,6 +5870,10 @@
     "stressChart": {
       "aggregatedNotice": "Showing averages in time buckets of {{seconds}} seconds.",
       "average": "Average stress",
+      "dailyTitle": "Daily Stress",
+      "dailyUnavailable": "Daily stress trends are unavailable on this server.",
+      "lowest": "Lowest stress",
+      "peak": "Peak stress",
       "reading": "Stress",
       "loadingStressData": "Loading stress data...",
       "noStressDataAvailableFor": "No stress data available for this period."

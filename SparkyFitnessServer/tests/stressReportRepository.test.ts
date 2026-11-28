@@ -50,6 +50,15 @@ describe('stress report repository', () => {
         { time: '2026-03-08T05:00:00.000Z', stress_level: 10, count: 1 },
         { time: '2026-03-09T03:59:59.000Z', stress_level: 30, count: 1 },
       ],
+      daily: [
+        {
+          date: '2026-03-08',
+          minimum: 10,
+          average: 20,
+          maximum: 30,
+          count: 2,
+        },
+      ],
     });
     expect(getClient).toHaveBeenCalledWith('target', 'actor');
     expect(release).toHaveBeenCalledOnce();
@@ -80,6 +89,47 @@ describe('stress report repository', () => {
     expect(report.points[0]?.stress_level).toBeCloseTo(
       (1001 * 20 + 1000 * 40) / 2001
     );
+    expect(report.daily).toEqual([
+      {
+        date: '2026-01-01',
+        minimum: 20,
+        average: (1001 * 20 + 1000 * 40) / 2001,
+        maximum: 40,
+        count: 2001,
+      },
+    ]);
+  });
+
+  it('groups unordered readings by local calendar day across a DST change', async () => {
+    query
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({
+        rows: [
+          {
+            value: JSON.stringify([
+              { time: '2026-03-09T04:00:00Z', stress_level: 80 },
+              { time: '2026-03-08T05:00:00Z', stress_level: 10 },
+              { time: '2026-03-09T03:59:59Z', stress_level: 50 },
+              { time: '2026-03-09T04:00:01Z', stress_level: -1 },
+              { time: '2026-03-08T04:59:59Z', stress_level: 100 },
+            ]),
+          },
+        ],
+      })
+      .mockResolvedValueOnce({ rows: [] })
+      .mockResolvedValueOnce({ rows: [] });
+    const report = await getStressReport(
+      'user',
+      'user',
+      '2026-03-08',
+      '2026-03-09',
+      'America/New_York'
+    );
+    expect(report.daily).toEqual([
+      { date: '2026-03-08', minimum: 10, average: 30, maximum: 50, count: 2 },
+      { date: '2026-03-09', minimum: 80, average: 80, maximum: 80, count: 1 },
+    ]);
   });
 
   it('keeps 2000 individual readings and handles legacy encoded objects', async () => {

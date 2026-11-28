@@ -20,6 +20,17 @@ export const stressReportResponseSchema = z.object({
       count: z.number().int().positive(),
     })
   ),
+  daily: z
+    .array(
+      z.object({
+        date: z.string().refine(isDayString),
+        minimum: z.number().finite(),
+        average: z.number().finite(),
+        maximum: z.number().finite(),
+        count: z.number().int().positive(),
+      })
+    )
+    .optional(),
 });
 
 export type StressReportResponse = z.infer<typeof stressReportResponseSchema>;

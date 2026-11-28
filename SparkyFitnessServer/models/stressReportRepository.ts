@@ -1,4 +1,8 @@
-import { dayToUtcRange, parseStressMeasurementValue } from '@workspace/shared';
+import {
+  dayToUtcRange,
+  instantToDay,
+  parseStressMeasurementValue,
+} from '@workspace/shared';
 import type { StressReportResponse } from '@workspace/shared';
 import { getClient } from '../db/poolManager.js';
 
@@ -15,6 +19,11 @@ export async function getStressReport(
   const end = dayToUtcRange(endDate, timezone).end.getTime();
   const bucketMilliseconds = Math.ceil((end - start) / MAX_POINTS);
   const buckets = new Map<number, { sum: number; count: number }>();
+  const days = new Map<
+    string,
+    { sum: number; count: number; minimum: number; maximum: number }
+  >();
+  let currentDay: { date: string; start: number; end: number } | undefined;
   const raw: StressReportResponse['points'] = [];
   let total = 0;
   const client = await getClient(userId, actorId);
@@ -58,6 +67,33 @@ export async function getStressReport(
           if (timestamp < start || timestamp >= end || point.stress_level < 0) {
             continue;
           }
+          if (
+            !currentDay ||
+            timestamp < currentDay.start ||
+            timestamp >= currentDay.end
+          ) {
+            const date = instantToDay(timestamp, timezone);
+            const range = dayToUtcRange(date, timezone);
+            currentDay = {
+              date,
+              start: range.start.getTime(),
+              end: range.end.getTime(),
+            };
+          }
+          const daily = days.get(currentDay.date);
+          if (daily) {
+            daily.sum += point.stress_level;
+            daily.count++;
+            daily.minimum = Math.min(daily.minimum, point.stress_level);
+            daily.maximum = Math.max(daily.maximum, point.stress_level);
+          } else {
+            days.set(currentDay.date, {
+              sum: point.stress_level,
+              count: 1,
+              minimum: point.stress_level,
+              maximum: point.stress_level,
+            });
+          }
           const index = Math.floor((timestamp - start) / bucketMilliseconds);
           const bucket = buckets.get(index) ?? { sum: 0, count: 0 };
           bucket.sum += point.stress_level;
@@ -76,9 +112,23 @@ export async function getStressReport(
     }
     await client.query('COMMIT');
     inTransaction = false;
+    const daily = [...days.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, summary]) => ({
+        date,
+        minimum: summary.minimum,
+        average: summary.sum / summary.count,
+        maximum: summary.maximum,
+        count: summary.count,
+      }));
     if (total <= MAX_POINTS) {
       raw.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-      return { aggregated: false, bucketMilliseconds: null, points: raw };
+      return {
+        aggregated: false,
+        bucketMilliseconds: null,
+        points: raw,
+        daily,
+      };
     }
     const points = [...buckets.entries()]
       .sort(([a], [b]) => a - b)
@@ -87,7 +137,7 @@ export async function getStressReport(
         stress_level: bucket.sum / bucket.count,
         count: bucket.count,
       }));
-    return { aggregated: true, bucketMilliseconds, points };
+    return { aggregated: true, bucketMilliseconds, points, daily };
   } catch (error) {
     if (inTransaction) {
       await client.query('ROLLBACK');
