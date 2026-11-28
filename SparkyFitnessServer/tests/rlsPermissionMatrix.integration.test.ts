@@ -58,6 +58,8 @@ import {
   challengeTypedCalories,
   challengeRulesSchema,
 } from '@workspace/shared';
+import { getEarliestReportDate } from '../models/reportHistoryRepository.js';
+import { getHeartRateReport } from '../models/heartRateReportRepository.js';
 
 // Probe the app role RLS actually needs, with a short timeout, using a
 // standalone client. Returns false on any failure so the suite skips rather
@@ -161,6 +163,198 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       sys.release();
     }
     await endPool();
+  });
+
+  it('scopes heart-rate summaries and workout matching to the actual actor', async () => {
+    const sys = await getSystemClient();
+    let workoutId: string | undefined;
+    try {
+      const workout = await sys.query(
+        `INSERT INTO exercise_entries (user_id, entry_date, entry_time, duration_minutes, calories_burned, exercise_name)
+         VALUES ($1, '1995-01-01', '10:00', 30, 100, 'RLS report workout') RETURNING id`,
+        [OWNER]
+      );
+      workoutId = workout.rows[0].id;
+      await sys.query(
+        `INSERT INTO health_metric_samples (user_id, metric, entry_date, source_provider, samples)
+         VALUES ($1, 'heart_rate', '1995-01-01', 'rls-report-summary', '[{"t":"1995-01-01T10:15:00Z","bpm":100}]')`,
+        [OWNER]
+      );
+      const own = await getHeartRateReport(
+        OWNER,
+        OWNER,
+        '1995-01-01',
+        '1995-01-01',
+        'UTC',
+        'UTC'
+      );
+      expect(own.days).toEqual([
+        { date: '1995-01-01', count: 1, sum: 100, min: 100, max: 100 },
+      ]);
+      expect(own.matchedWorkoutIds).toEqual([workoutId]);
+      expect(own.workoutSampleDays[workoutId!]).toEqual(['1995-01-01']);
+      const reportDelegate = await getHeartRateReport(
+        OWNER,
+        D.reports,
+        '1995-01-01',
+        '1995-01-01',
+        'UTC',
+        'UTC'
+      );
+      expect(reportDelegate).toEqual(own);
+      const unrelated = await getHeartRateReport(
+        OWNER,
+        D.none,
+        '1995-01-01',
+        '1995-01-01',
+        'UTC',
+        'UTC'
+      );
+      expect(unrelated).toEqual({
+        days: [],
+        matchedWorkoutIds: [],
+        workoutSampleDays: {},
+      });
+    } finally {
+      await sys.query(
+        "DELETE FROM health_metric_samples WHERE user_id = $1 AND source_provider = 'rls-report-summary'",
+        [OWNER]
+      );
+      if (workoutId) {
+        await sys.query('DELETE FROM exercise_entries WHERE id = $1', [
+          workoutId,
+        ]);
+      }
+      sys.release();
+    }
+  });
+
+  it('only discovers dates the actor may read, including cycle symptom privacy', async () => {
+    const sys = await getSystemClient();
+    try {
+      await sys.query(
+        `INSERT INTO symptom_entries (user_id, entry_date, logged_at, symptom_name_snapshot, source)
+         VALUES ($1, '2000-01-01', '2000-01-01T12:00:00Z', 'Test', 'cycle'),
+                ($1, '2002-01-01', '2002-01-01T12:00:00Z', 'Test', 'manual')`,
+        [OWNER]
+      );
+      await sys.query(
+        `INSERT INTO check_in_measurements (user_id, entry_date, weight)
+         VALUES ($1, '2001-01-01', 80)`,
+        [OWNER]
+      );
+      expect(
+        await getEarliestReportDate(OWNER, OWNER, '2026-01-01', 'UTC')
+      ).toBe('2000-01-01');
+      expect(
+        await getEarliestReportDate(OWNER, D.reports, '2026-01-01', 'UTC')
+      ).toBe('2001-01-01');
+      expect(
+        await getEarliestReportDate(OWNER, D.symptoms, '2026-01-01', 'UTC')
+      ).toBe('2002-01-01');
+      expect(
+        await getEarliestReportDate(OWNER, D.none, '2026-01-01', 'UTC')
+      ).toBeNull();
+      expect(
+        await getEarliestReportDate(OWNER, OWNER, '1999-12-31', 'UTC')
+      ).toBeNull();
+    } finally {
+      await sys.query(
+        "DELETE FROM symptom_entries WHERE user_id = $1 AND symptom_name_snapshot = 'Test'",
+        [OWNER]
+      );
+      await sys.query(
+        "DELETE FROM check_in_measurements WHERE user_id = $1 AND entry_date = '2001-01-01'",
+        [OWNER]
+      );
+      sys.release();
+    }
+  });
+
+  it('ignores empty, unrelated and future health sample buckets', async () => {
+    const sys = await getSystemClient();
+    try {
+      await sys.query(
+        `INSERT INTO health_metric_samples (user_id, metric, entry_date, source_provider, samples)
+         VALUES ($1, 'heart_rate', '1990-01-01', 'report-history-test', '[]'),
+                ($1, 'hrv', '1991-01-01', 'report-history-test', '[{"t":"1991-01-01T12:00:00Z","rmssd_ms":40}]'),
+                ($1, 'heart_rate', '1994-01-01', 'report-history-test', '[{"t":"1994-01-01T12:00:00Z","bpm":70}]')`,
+        [OWNER]
+      );
+      expect(
+        await getEarliestReportDate(OWNER, OWNER, '1993-12-31', 'UTC')
+      ).toBeNull();
+      expect(
+        await getEarliestReportDate(OWNER, OWNER, '1994-01-01', 'UTC')
+      ).toBe('1994-01-01');
+    } finally {
+      await sys.query(
+        "DELETE FROM health_metric_samples WHERE user_id = $1 AND source_provider = 'report-history-test'",
+        [OWNER]
+      );
+      sys.release();
+    }
+  });
+
+  it('finds resting heart rate recorded in daily health metrics', async () => {
+    const sys = await getSystemClient();
+    try {
+      await sys.query(
+        `INSERT INTO daily_health_metrics (user_id, entry_date, source_provider, resting_heart_rate)
+         VALUES ($1, '1991-01-01', 'report-history-test', NULL),
+                ($1, '1992-01-01', 'report-history-test', 60)`,
+        [OWNER]
+      );
+      expect(
+        await getEarliestReportDate(OWNER, OWNER, '1991-12-31', 'UTC')
+      ).toBeNull();
+      expect(
+        await getEarliestReportDate(OWNER, OWNER, '1992-01-01', 'UTC')
+      ).toBe('1992-01-01');
+    } finally {
+      await sys.query(
+        "DELETE FROM daily_health_metrics WHERE user_id = $1 AND source_provider = 'report-history-test'",
+        [OWNER]
+      );
+      sys.release();
+    }
+  });
+
+  it('ignores a meal without food until it contains an entry', async () => {
+    const sys = await getSystemClient();
+    let mealTypeId: string | undefined;
+    try {
+      const mealType = await sys.query(
+        "INSERT INTO meal_types (user_id, name) VALUES ($1, 'Report history fixture') RETURNING id",
+        [OWNER]
+      );
+      mealTypeId = mealType.rows[0].id;
+      const meal = await sys.query(
+        `INSERT INTO food_entry_meals (user_id, meal_type_id, entry_date, name, created_by_user_id, updated_by_user_id)
+         VALUES ($1, $2, '1990-01-01', 'Report history fixture', $1, $1) RETURNING id`,
+        [OWNER, mealTypeId]
+      );
+      expect(
+        await getEarliestReportDate(OWNER, OWNER, '1990-01-01', 'UTC')
+      ).toBeNull();
+      await sys.query(
+        `INSERT INTO food_entries (user_id, meal_type_id, entry_date, food_entry_meal_id)
+         VALUES ($1, $2, '1990-01-01', $3)`,
+        [OWNER, mealTypeId, meal.rows[0].id]
+      );
+      expect(
+        await getEarliestReportDate(OWNER, OWNER, '1990-01-01', 'UTC')
+      ).toBe('1990-01-01');
+    } finally {
+      await sys.query(
+        "DELETE FROM food_entry_meals WHERE user_id = $1 AND name = 'Report history fixture'",
+        [OWNER]
+      );
+      if (mealTypeId) {
+        await sys.query('DELETE FROM meal_types WHERE id = $1', [mealTypeId]);
+      }
+      sys.release();
+    }
   });
 
   // ---------------------------------------------------------------------------

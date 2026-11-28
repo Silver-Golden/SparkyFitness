@@ -561,6 +561,7 @@ async function getExerciseEntries(
          TO_CHAR(ee.entry_date, 'YYYY-MM-DD') AS entry_date,
          ee.created_at,
          ee.entry_time,
+         ee.record_timezone,
          ee.duration_minutes,
          ee.calories_burned,
          ee.calories_applied,

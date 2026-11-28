@@ -75,6 +75,9 @@ interface Props {
   endDate: string;
   onStartDateChange: (date: string) => void;
   onEndDateChange: (date: string) => void;
+  onAllData?: () => Promise<boolean>;
+  onSelectionStart?: () => void;
+  allDataLoading?: boolean;
 }
 
 export const DateRangePickerWithPresets = ({
@@ -82,6 +85,9 @@ export const DateRangePickerWithPresets = ({
   endDate,
   onStartDateChange,
   onEndDateChange,
+  onAllData,
+  onSelectionStart,
+  allDataLoading = false,
 }: Props) => {
   const { t } = useTranslation();
   const { formatDate, formatDateInUserTimezone } = usePreferences();
@@ -94,12 +100,30 @@ export const DateRangePickerWithPresets = ({
   const [currentMonth, setCurrentMonth] = React.useState<Date>(
     new Date(`${startDate}T00:00:00`)
   );
+  const pendingStart = React.useRef<string | null>(null);
+
+  React.useEffect(() => {
+    // The first calendar click updates the start before the end is chosen.
+    // Do not turn that partial selection into a completed range on re-render.
+    if (pendingStart.current === startDate) {
+      return;
+    }
+    pendingStart.current = null;
+    setRange({ from: parseISO(startDate), to: parseISO(endDate) });
+    setCurrentMonth(parseISO(startDate));
+  }, [startDate, endDate]);
 
   const handleSelect = (newRange: DateRange | undefined) => {
+    onSelectionStart?.();
     setRange(newRange);
     setActivePreset(null);
-    if (newRange?.from)
-      onStartDateChange(formatDateInUserTimezone(newRange.from, 'yyyy-MM-dd'));
+    if (newRange?.from) {
+      const start = formatDateInUserTimezone(newRange.from, 'yyyy-MM-dd');
+      pendingStart.current = newRange.to ? null : start;
+      onStartDateChange(start);
+    } else {
+      pendingStart.current = null;
+    }
     if (newRange?.to && newRange?.from && newRange.to > newRange.from) {
       onEndDateChange(formatDateInUserTimezone(newRange.to, 'yyyy-MM-dd'));
       setOpen(false);
@@ -107,6 +131,8 @@ export const DateRangePickerWithPresets = ({
   };
 
   const handlePreset = (preset: (typeof PRESETS)[number]) => {
+    onSelectionStart?.();
+    pendingStart.current = null;
     const today = formatDateInUserTimezone(new Date(), 'yyyy-MM-dd');
     const end = parseISO(today);
     const start =
@@ -165,6 +191,30 @@ export const DateRangePickerWithPresets = ({
                 {preset.label}
               </button>
             ))}
+            {onAllData && (
+              <button
+                type="button"
+                disabled={allDataLoading}
+                onClick={async () => {
+                  if (await onAllData()) {
+                    setActivePreset('all-data');
+                    setOpen(false);
+                  }
+                }}
+                className={`text-left text-sm px-2.5 py-1.5 rounded-lg transition-colors w-full disabled:opacity-50 ${
+                  activePreset === 'all-data'
+                    ? 'bg-primary text-primary-foreground font-medium'
+                    : 'text-foreground/80 hover:bg-accent hover:text-accent-foreground'
+                }`}
+              >
+                {allDataLoading
+                  ? t(
+                      'ui.dateRangeWithPresets.loadingAllData',
+                      'Finding data...'
+                    )
+                  : t('ui.dateRangeWithPresets.allData', 'All Data')}
+              </button>
+            )}
           </div>
 
           {/* Calendar */}
@@ -177,6 +227,10 @@ export const DateRangePickerWithPresets = ({
               onSelect={handleSelect}
               month={currentMonth}
               onMonthChange={setCurrentMonth}
+              yearsRange={Math.max(
+                10,
+                new Date().getFullYear() - parseISO(startDate).getFullYear()
+              )}
               fixedWeeks
             />
           </div>

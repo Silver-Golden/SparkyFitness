@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { HealthMetric } from '@workspace/shared';
 import * as genericHealthService from '@/api/Health/genericHealthService';
 
@@ -12,6 +12,21 @@ export const genericHealthKeys = {
     endDate?: string,
     userId?: string
   ) => ['generic-health-samples', metric, startDate, endDate, userId] as const,
+  heartRateReport: (
+    startDate: string,
+    endDate: string,
+    browserTimezone: string,
+    profileTimezone: string,
+    userId?: string
+  ) =>
+    [
+      'heart-rate-report',
+      startDate,
+      endDate,
+      browserTimezone,
+      profileTimezone,
+      userId,
+    ] as const,
   workoutLaps: (exerciseEntryId: string) =>
     ['generic-health-workout-laps', exerciseEntryId] as const,
   workoutGps: (exerciseEntryId: string) =>
@@ -19,6 +34,38 @@ export const genericHealthKeys = {
   workoutHrZones: (exerciseEntryId: string) =>
     ['generic-health-workout-hr-zones', exerciseEntryId] as const,
 };
+
+export const useHeartRateReport = (
+  startDate: string,
+  endDate: string,
+  browserTimezone: string,
+  profileTimezone: string,
+  userId?: string
+) =>
+  useQuery({
+    queryKey: genericHealthKeys.heartRateReport(
+      startDate,
+      endDate,
+      browserTimezone,
+      profileTimezone,
+      userId
+    ),
+    queryFn: () =>
+      genericHealthService.fetchHeartRateReport(
+        startDate,
+        endDate,
+        browserTimezone,
+        profileTimezone,
+        userId
+      ),
+    enabled: Boolean(startDate && endDate && browserTimezone),
+    meta: {
+      errorMessage: i18n.t(
+        'hooks.useGenericHealth.failedToLoadHealthMetric',
+        'Failed to load health metric samples.'
+      ),
+    },
+  });
 
 export const useHealthMetricSamples = (
   metric: HealthMetric,
@@ -42,6 +89,26 @@ export const useHealthMetricSamples = (
         'Failed to load health metric samples.'
       ),
     },
+  });
+
+export const useWorkoutHeartRateSamples = (days: string[], userId?: string) =>
+  useQueries({
+    queries: days.map((day) => ({
+      queryKey: genericHealthKeys.samples('heart_rate', day, day, userId),
+      queryFn: () =>
+        genericHealthService.fetchHealthMetricSamples(
+          'heart_rate',
+          day,
+          day,
+          userId
+        ),
+      meta: {
+        errorMessage: i18n.t(
+          'hooks.useGenericHealth.failedToLoadHealthMetric',
+          'Failed to load health metric samples.'
+        ),
+      },
+    })),
   });
 
 export const useDailyHealthMetrics = (

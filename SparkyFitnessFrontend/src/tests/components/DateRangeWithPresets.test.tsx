@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import '@testing-library/jest-dom';
 import { DateRangePickerWithPresets } from '@/components/ui/DateRangeWithPresets';
 
 jest.mock('react-i18next', () =>
@@ -15,7 +16,26 @@ jest.mock('@/contexts/PreferencesContext', () => ({
   }),
 }));
 jest.mock('@/components/ui/calendar', () => ({
-  Calendar: () => <div>Calendar</div>,
+  Calendar: ({
+    selected,
+    onSelect,
+    yearsRange,
+  }: {
+    selected?: { from?: Date; to?: Date };
+    onSelect: (range: { from: Date; to?: Date }) => void;
+    yearsRange: number;
+  }) => (
+    <div
+      data-testid="calendar"
+      data-from={selected?.from?.getFullYear()}
+      data-to={selected?.to?.getFullYear()}
+      data-years={yearsRange}
+    >
+      <button onClick={() => onSelect({ from: new Date(2028, 1, 29) })}>
+        Select start
+      </button>
+    </div>
+  ),
 }));
 
 it.each([
@@ -37,4 +57,22 @@ it.each([
   fireEvent.click(screen.getByRole('button', { name: label }));
   expect(onStartDateChange).toHaveBeenCalledWith(start);
   expect(onEndDateChange).toHaveBeenCalledWith('2028-02-29');
+});
+
+it('shows old ranges in the calendar and keeps a partial selection on rerender', () => {
+  const props = {
+    startDate: '2006-11-27',
+    endDate: '2028-02-29',
+    onStartDateChange: jest.fn(),
+    onEndDateChange: jest.fn(),
+  };
+  const { rerender } = render(<DateRangePickerWithPresets {...props} />);
+  fireEvent.click(screen.getByRole('button', { name: /2006-11-27/ }));
+  expect(screen.getByTestId('calendar')).toHaveAttribute('data-from', '2006');
+  expect(
+    Number(screen.getByTestId('calendar').getAttribute('data-years'))
+  ).toBeGreaterThanOrEqual(new Date().getFullYear() - 2006);
+  fireEvent.click(screen.getByRole('button', { name: 'Select start' }));
+  rerender(<DateRangePickerWithPresets {...props} startDate="2028-02-29" />);
+  expect(screen.getByTestId('calendar')).not.toHaveAttribute('data-to');
 });

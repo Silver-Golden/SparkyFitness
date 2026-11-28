@@ -52,6 +52,32 @@ const HeartRateAnalyticsCard: React.FC<HeartRateAnalyticsCardProps> = ({
     return data.relevantWorkouts.filter((w) => w.id === workoutFilter);
   }, [data.relevantWorkouts, workoutFilter]);
 
+  if (data.summaryQuery.isPending) {
+    return (
+      <Card className="p-6" role="status">
+        {t('common.loading', 'Loading...')}
+      </Card>
+    );
+  }
+  if (data.summaryQuery.isError) {
+    return (
+      <Card className="p-6" role="alert">
+        {t('heartRate.summaryLoadFailed', 'Could not load heart rate history.')}
+        <button
+          type="button"
+          className="ml-2 underline"
+          onClick={() => {
+            if (data.summaryQuery.isError) {
+              void data.summaryQuery.refetch();
+            }
+          }}
+        >
+          {t('common.retry', 'Retry')}
+        </button>
+      </Card>
+    );
+  }
+
   return (
     <Card className="w-full bg-card text-card-foreground border-border shadow-sm rounded-2xl overflow-hidden">
       {/* ==================================================================== */}
@@ -126,16 +152,29 @@ const HeartRateAnalyticsCard: React.FC<HeartRateAnalyticsCardProps> = ({
           </div>
 
           {/* MULTI-DAY RANGE TIMELINE */}
-          {!isSingleDay && (
+          {isDetailed && data.rawQuery.isPending ? (
+            <div role="status">{t('common.loading', 'Loading...')}</div>
+          ) : isDetailed && data.rawQuery.isError ? (
+            <div role="alert">
+              {t(
+                'heartRate.summaryLoadFailed',
+                'Could not load heart rate history.'
+              )}
+              <button
+                type="button"
+                className="ml-2 underline"
+                onClick={() => void data.rawQuery.refetch()}
+              >
+                {t('common.retry', 'Retry')}
+              </button>
+            </div>
+          ) : !isSingleDay ? (
             <HeartRateRangeTimeline
               heartRateWindow={heartRateWindow}
               data={data}
               chartTheme={chartTheme}
             />
-          )}
-
-          {/* 24-HOUR SINGLE DAY TIMELINE */}
-          {isSingleDay && (
+          ) : (
             <HeartRateDayTimeline
               heartRateWindow={heartRateWindow}
               data={data}

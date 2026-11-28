@@ -15,10 +15,19 @@ import {
   addDays,
   compareDays,
   instantToDay,
+  heartRateReportQuerySchema,
 } from '@workspace/shared';
+import { getHeartRateReport } from '../models/heartRateReportRepository.js';
 
 const router = express.Router();
 router.use(express.json());
+router.use('/heart-rate-report', (req, res, next) => {
+  if (!heartRateReportQuerySchema.safeParse(req.query).success) {
+    res.status(400).json({ error: 'Invalid heart rate report parameters' });
+    return;
+  }
+  next();
+});
 // checkPermissionMiddleware('checkin') resolves GETs to 'checkin_read' (see
 // checkPermissionMiddleware.ts), matching how fastingRoutes and moodRoutes guard
 // read-only check-in data, and keeps 'checkin' for the one write route,
@@ -29,6 +38,74 @@ router.use(express.json());
 router.use(checkPermissionMiddleware('checkin'));
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * @swagger
+ * /generic-health/heart-rate-report:
+ *   get:
+ *     summary: Get exact daily heart rate aggregates and matching workout IDs
+ *     tags: [Wellness & Metrics]
+ *     parameters:
+ *       - in: query
+ *         name: startDate
+ *         required: true
+ *         schema: { type: string, format: date }
+ *       - in: query
+ *         name: endDate
+ *         required: true
+ *         schema: { type: string, format: date }
+ *       - in: query
+ *         name: browserTimezone
+ *         required: true
+ *         schema: { type: string }
+ *       - in: query
+ *         name: profileTimezone
+ *         required: true
+ *         schema: { type: string }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Daily sums, counts, extrema and matching workout IDs.
+ *       400:
+ *         description: Invalid date, timezone or user ID.
+ *       403:
+ *         description: Check-in access denied.
+ */
+const getHeartRateReportHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const parsed = heartRateReportQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid heart rate report parameters' });
+      return;
+    }
+    const { startDate, endDate, browserTimezone, profileTimezone, userId } =
+      parsed.data;
+    const targetUserId = userId || req.userId;
+    const actorUserId =
+      req.originalUserId || req.authenticatedUserId || req.userId;
+    if (
+      targetUserId !== actorUserId &&
+      !(await canAccessUserData(targetUserId, 'checkin_read', actorUserId))
+    ) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    res.json(
+      await getHeartRateReport(
+        targetUserId,
+        actorUserId,
+        startDate,
+        endDate,
+        browserTimezone,
+        profileTimezone
+      )
+    );
+  } catch (error) {
+    next(error);
+  }
+};
 
 /**
  * GET /api/health-data/metrics?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD
@@ -410,6 +487,7 @@ const getWorkoutHrZonesHandler: RequestHandler = async (req, res, next) => {
 };
 
 router.get('/metrics', getMetricsHandler);
+router.get('/heart-rate-report', getHeartRateReportHandler);
 router.get('/samples', getHealthMetricSamplesHandler);
 router.post('/samples', postHealthMetricSamplesHandler);
 router.get('/vitals', getVitalsHandler);

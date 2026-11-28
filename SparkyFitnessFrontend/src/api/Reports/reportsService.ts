@@ -1,7 +1,7 @@
 import { apiCall } from '@/api/api';
 import { dateRangeWindows } from '@/api/dateRangeWindows';
 import { ExerciseDashboardData, ReportResponse } from '@/types/reports';
-import { compareDays } from '@workspace/shared';
+import { compareDays, reportHistoryResponseSchema } from '@workspace/shared';
 import type {
   AlcoholWeekResponse,
   HydrationNutritionRangeResponse,
@@ -9,7 +9,19 @@ import type {
   RunningEstimatesResponse,
   TrainingConsistency,
   WorkoutDaysResponse,
+  ReportHistoryResponse,
 } from '@workspace/shared';
+
+export const getReportHistory = async (
+  userId: string
+): Promise<ReportHistoryResponse> => {
+  const params = new URLSearchParams({ userId });
+  const response = await apiCall<unknown>(`/v2/reports/history?${params}`, {
+    method: 'GET',
+    suppressErrorToast: true,
+  });
+  return reportHistoryResponseSchema.parse(response);
+};
 
 export const loadReportsData = async (
   startDate: string,
@@ -132,7 +144,9 @@ export const getHydrationNutritionRange = async (
       start: window.startDate,
       end: window.endDate,
     });
-    if (userId) params.append('userId', userId);
+    if (userId) {
+      params.append('userId', userId);
+    }
     const response: HydrationNutritionRangeResponse = await apiCall(
       `/v2/reports/hydration-nutrition-range?${params.toString()}`,
       {

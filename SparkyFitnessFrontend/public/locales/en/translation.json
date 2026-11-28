@@ -5522,6 +5522,9 @@
     "signInMessage": "Please sign in to view reports.",
     "loadingDateControls": "Loading date controls...",
     "loadingReports": "Loading reports...",
+    "allDataEmpty": "No accessible report data was found.",
+    "allDataError": "Could not find report history. Check your connection or server version and try again.",
+    "allDataLong": "Loading a history longer than five years may take longer. Custom measurements are sampled for large ranges.",
     "supplementShare": "{{percent}}% from supplements",
     "chartsTab": "Charts",
     "nutritionPeriodSummary": "Nutrition Summary",
@@ -10042,7 +10045,9 @@
       "n1Year": "1 year",
       "n2Years": "2 years",
       "n3Years": "3 years",
-      "n5Years": "5 years"
+      "n5Years": "5 years",
+      "allData": "All Data",
+      "loadingAllData": "Finding data..."
     },
     "dialog": {
       "closeWindow": "Close Window",
@@ -10864,6 +10869,10 @@
     "workoutsSectionSub": "Cardiovascular response, active zone minutes, and intensity distribution",
     "filter": "Filter",
     "allWorkoutsOption": "All Workouts ({{count}})",
+    "workoutPage": "Showing {{start}}–{{end}} of {{count}} workouts",
+    "workoutPageNumber": "Page",
+    "summaryLoadFailed": "Could not load heart rate history.",
+    "workoutLoadFailed": "Could not load workout heart rate.",
     "noWorkoutsInRange": "No workouts found in this date range",
     "noWorkoutsInRangeSub": "Log a workout or widen your date range filter to view exercise zone metrics.",
     "brushDuration24h": "24 hours",

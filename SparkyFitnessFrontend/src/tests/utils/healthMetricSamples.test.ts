@@ -1,5 +1,5 @@
 import type { HealthMetricSamples } from '@workspace/shared';
-import { samplesForDay } from '@/utils/healthMetricSamples';
+import { indexSamplesByDay, samplesForDay } from '@/utils/healthMetricSamples';
 
 const row = (
   entry_date: string,
@@ -25,6 +25,9 @@ describe('samplesForDay', () => {
       { t: 'b', bpm: 60 },
       { t: 'c', bpm: 61 },
     ]);
+    expect(indexSamplesByDay(rows).get('2026-10-28')).toEqual(
+      samplesForDay(rows, '2026-10-28')
+    );
   });
 
   it('joins a row too large to spread into one call', () => {
@@ -39,6 +42,11 @@ describe('samplesForDay', () => {
 
     expect(result).toHaveLength(200_000);
     expect(result[199_999]).toEqual({ t: 199_999, bpm: 60 });
+    expect(
+      indexSamplesByDay([row('2026-10-28', 'xiaomi', samples)]).get(
+        '2026-10-28'
+      )
+    ).toHaveLength(200_000);
   });
 
   it('returns nothing without rows', () => {

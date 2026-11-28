@@ -7,6 +7,7 @@ import hydrationNutritionRangeService from '../../services/hydrationNutritionRan
 import requireSelfActor from '../../middleware/requireSelfMiddleware.js';
 import compareService from '../../services/compareService.js';
 import exerciseEntryRepository from '../../models/exerciseEntry.js';
+import { getReportHistory } from '../../services/reportHistoryService.js';
 import {
   CompareModeError,
   compareQuerySchema,
@@ -20,7 +21,51 @@ import {
 const router = express.Router();
 
 router.use(onBehalfOfMiddleware);
+// Validate the optional target before permission middleware uses it as a UUID.
+router.use('/history', (req, res, next) => {
+  if (
+    req.query.userId !== undefined &&
+    !z.uuid().safeParse(req.query.userId).success
+  ) {
+    res.status(400).json({ error: 'Invalid user ID' });
+    return;
+  }
+  next();
+});
 router.use(checkPermissionMiddleware('reports'));
+
+/**
+ * @swagger
+ * /v2/reports/history:
+ *   get:
+ *     summary: Get the earliest accessible report date through today
+ *     tags: [AI & Insights]
+ *     security:
+ *       - cookieAuth: []
+ *     parameters:
+ *       - in: query
+ *         name: userId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     responses:
+ *       200:
+ *         description: Earliest accessible report date (or null) and today in the profile timezone.
+ *       400:
+ *         description: Invalid user ID.
+ *       403:
+ *         description: Reports access denied.
+ */
+router.get('/history', async (req, res, next) => {
+  try {
+    const target = req.query.userId;
+    const userId = typeof target === 'string' ? target : req.userId;
+    const actorId = req.originalUserId || req.authenticatedUserId || req.userId;
+    res.json(await getReportHistory(userId, actorId));
+  } catch (error: unknown) {
+    next(error);
+  }
+});
 
 const AlcoholWeekQuerySchema = z.object({
   date: z.string().refine(isDayString, {

@@ -18,7 +18,6 @@ export function YearBoundaryLines({
   if (!scale || !area) {
     return null;
   }
-
   const boundaries = yearBoundaryCoordinates(
     points,
     (value) => scale(value, { position: 'middle' }),
@@ -36,7 +35,6 @@ export function YearBoundaryLines({
     }
     labeledBoundaries.push({ ...boundary, labelX, showLabel });
   }
-
   return (
     <g aria-hidden="true" pointerEvents="none">
       {labeledBoundaries.map(({ x, year, labelX, showLabel }) => (

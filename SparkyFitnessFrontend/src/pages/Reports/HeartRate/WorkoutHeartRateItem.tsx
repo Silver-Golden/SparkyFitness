@@ -1,9 +1,10 @@
 import React, { useMemo } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useActivityDetailsQuery } from '@/hooks/Exercises/useExercises';
 import {
-  useHealthMetricSamples,
+  useWorkoutHeartRateSamples,
   useWorkoutGpsPoints,
   useWorkoutHrZones,
 } from '@/hooks/useGenericHealth';
@@ -32,12 +33,21 @@ import { useWorkoutZoneBreakdown } from './useWorkoutZoneBreakdown';
  */
 const WorkoutHeartRateItem: React.FC<{
   workout: DailyExerciseEntry;
-  hrSampleBuckets: ReturnType<typeof useHealthMetricSamples>['data'];
+  sampleDays: string[];
   chartTheme: HeartRateChartTheme;
   timezone: string;
-}> = ({ workout, hrSampleBuckets = [], chartTheme, timezone }) => {
+}> = ({ workout, sampleDays, chartTheme, timezone }) => {
   const { t } = useTranslation();
   const { formatDateInUserTimezone, dateFormat } = usePreferences();
+  const { activeUserId } = useActiveUser();
+  const sampleQueries = useWorkoutHeartRateSamples(
+    sampleDays,
+    activeUserId ?? undefined
+  );
+  const hrSampleBuckets = useMemo(
+    () => sampleQueries.flatMap((query) => query.data ?? []),
+    [sampleQueries]
+  );
 
   const formattedDate = workout.entry_date
     ? formatDateInUserTimezone(workout.entry_date, dateFormat)
@@ -101,6 +111,28 @@ const WorkoutHeartRateItem: React.FC<{
   const moderateMins = minutesByZone[2] ?? 0;
   const vigorousMins = (minutesByZone[3] ?? 0) + (minutesByZone[4] ?? 0);
   const activeZoneMinutes = moderateMins + vigorousMins * 2;
+
+  if (sampleQueries.some((query) => query.isPending)) {
+    return <div role="status">{t('common.loading', 'Loading...')}</div>;
+  }
+  if (sampleQueries.some((query) => query.isError)) {
+    return (
+      <div role="alert">
+        {t('heartRate.workoutLoadFailed', 'Could not load workout heart rate.')}
+        <button
+          type="button"
+          className="ml-2 underline"
+          onClick={() => {
+            sampleQueries
+              .filter((query) => query.isError)
+              .forEach((query) => void query.refetch());
+          }}
+        >
+          {t('common.retry', 'Retry')}
+        </button>
+      </div>
+    );
+  }
 
   if (!hasHeartRate) {
     return null;

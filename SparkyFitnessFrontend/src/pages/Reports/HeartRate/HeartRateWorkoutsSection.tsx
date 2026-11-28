@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { Button } from '@/components/ui/button';
 import { Dumbbell } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import WorkoutHeartRateItem from './WorkoutHeartRateItem';
@@ -7,9 +8,11 @@ import type { HeartRateChartTheme } from './useHeartRateChartTheme';
 import type { HeartRateData } from './useHeartRateData';
 import type { HeartRateWindow } from './useHeartRateWindow';
 
+const WORKOUTS_PER_PAGE = 20;
+
 interface HeartRateWorkoutsSectionProps {
-  heartRateWindow: HeartRateWindow;
-  data: HeartRateData;
+  heartRateWindow: Pick<HeartRateWindow, 'setDayWindow'>;
+  data: Pick<HeartRateData, 'relevantWorkouts' | 'workoutSampleDays'>;
   chartTheme: HeartRateChartTheme;
   workoutFilter: string;
   setWorkoutFilter: (id: string) => void;
@@ -27,7 +30,23 @@ const HeartRateWorkoutsSection: React.FC<HeartRateWorkoutsSectionProps> = ({
   const { t } = useTranslation();
   const { formatDateInUserTimezone, dateFormat, timezone } = usePreferences();
   const { setDayWindow } = heartRateWindow;
-  const { relevantWorkouts, hrSampleBuckets } = data;
+  const { relevantWorkouts, workoutSampleDays } = data;
+  const [page, setPage] = useState(0);
+  const lastPage = Math.max(
+    0,
+    Math.ceil(relevantWorkouts.length / WORKOUTS_PER_PAGE) - 1
+  );
+  const currentPage = Math.min(page, lastPage);
+  const start = currentPage * WORKOUTS_PER_PAGE;
+  // Every item starts multiple requests and renders its own chart.
+  // Paginate the cards so long histories stay usable without dropping workouts.
+  const pageWorkouts = relevantWorkouts.slice(start, start + WORKOUTS_PER_PAGE);
+  const visibleWorkouts =
+    workoutFilter === 'all' ? pageWorkouts : displayedWorkouts;
+  const changePage = (nextPage: number) => {
+    setPage(Math.max(0, Math.min(lastPage, nextPage)));
+    setWorkoutFilter('all');
+  };
 
   return (
     <div className="space-y-6 border-t border-border/60 pt-8">
@@ -73,7 +92,7 @@ const HeartRateWorkoutsSection: React.FC<HeartRateWorkoutsSectionProps> = ({
                   count: relevantWorkouts.length,
                 })}
               </option>
-              {relevantWorkouts.map((w) => {
+              {pageWorkouts.map((w) => {
                 const formattedD = w.entry_date
                   ? formatDateInUserTimezone(w.entry_date, dateFormat)
                   : '';
@@ -102,14 +121,83 @@ const HeartRateWorkoutsSection: React.FC<HeartRateWorkoutsSectionProps> = ({
         )}
       </div>
 
+      {lastPage > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-sm text-muted-foreground" role="status">
+            {t(
+              'heartRate.workoutPage',
+              'Showing {{start}}–{{end}} of {{count}} workouts',
+              {
+                start: start + 1,
+                end: start + pageWorkouts.length,
+                count: relevantWorkouts.length,
+              }
+            )}
+          </span>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage === 0}
+              onClick={() => changePage(currentPage - 1)}
+            >
+              {t('common.previous', 'Previous')}
+            </Button>
+            <label className="text-sm">
+              {t('heartRate.workoutPageNumber', 'Page')}
+              <input
+                key={currentPage}
+                type="number"
+                min={1}
+                max={lastPage + 1}
+                defaultValue={currentPage + 1}
+                onBlur={(event) => {
+                  if (Number.isFinite(event.currentTarget.valueAsNumber)) {
+                    const nextPage = Math.max(
+                      0,
+                      Math.min(
+                        lastPage,
+                        Math.trunc(event.currentTarget.valueAsNumber) - 1
+                      )
+                    );
+                    event.currentTarget.value = String(nextPage + 1);
+                    changePage(nextPage);
+                  } else {
+                    event.currentTarget.value = String(currentPage + 1);
+                  }
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.currentTarget.blur();
+                  }
+                }}
+                className="ml-2 w-16 rounded border bg-background px-2 py-1"
+              />
+              {' / '}
+              {lastPage + 1}
+            </label>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={currentPage === lastPage}
+              onClick={() => changePage(currentPage + 1)}
+            >
+              {t('common.next', 'Next')}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* List of Workouts rendered one below another */}
       {displayedWorkouts.length > 0 ? (
         <div className="space-y-6">
-          {displayedWorkouts.map((w) => (
+          {visibleWorkouts.map((w) => (
             <WorkoutHeartRateItem
               key={w.id}
               workout={w}
-              hrSampleBuckets={hrSampleBuckets}
+              sampleDays={workoutSampleDays[w.id] ?? []}
               chartTheme={chartTheme}
               timezone={timezone}
             />

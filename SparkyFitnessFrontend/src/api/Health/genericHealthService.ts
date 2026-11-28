@@ -6,7 +6,32 @@ import {
   ExerciseEntryHrZones,
   HealthMetric,
   HealthMetricSamples,
+  heartRateReportResponseSchema,
 } from '@workspace/shared';
+import type { HeartRateReportResponse } from '@workspace/shared';
+
+export const fetchHeartRateReport = async (
+  startDate: string,
+  endDate: string,
+  browserTimezone: string,
+  profileTimezone: string,
+  userId?: string
+): Promise<HeartRateReportResponse> => {
+  const params = new URLSearchParams({
+    startDate,
+    endDate,
+    browserTimezone,
+    profileTimezone,
+  });
+  if (userId) {
+    params.append('userId', userId);
+  }
+  const response = await apiCall<unknown>(
+    `/generic-health/heart-rate-report?${params.toString()}`,
+    { method: 'GET' }
+  );
+  return heartRateReportResponseSchema.parse(response);
+};
 
 export const fetchHealthMetricSamples = async (
   metric: HealthMetric,

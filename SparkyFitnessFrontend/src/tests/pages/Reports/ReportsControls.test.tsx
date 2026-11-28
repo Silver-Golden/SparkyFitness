@@ -32,6 +32,9 @@ const baseProps = {
   endDate: '2026-10-14',
   onStartDateChange: jest.fn(),
   onEndDateChange: jest.fn(),
+  onAllData: jest.fn().mockResolvedValue(true),
+  onSelectionStart: jest.fn(),
+  allDataLoading: false,
   activeTab: 'charts',
   onTabChange: jest.fn(),
 };
