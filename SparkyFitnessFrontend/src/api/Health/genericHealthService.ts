@@ -7,8 +7,26 @@ import {
   HealthMetric,
   HealthMetricSamples,
   heartRateReportResponseSchema,
+  stressReportResponseSchema,
 } from '@workspace/shared';
-import type { HeartRateReportResponse } from '@workspace/shared';
+import type {
+  HeartRateReportResponse,
+  StressReportResponse,
+} from '@workspace/shared';
+
+export const fetchStressReport = async (
+  startDate: string,
+  endDate: string,
+  timezone: string,
+  userId: string
+): Promise<StressReportResponse> => {
+  const params = new URLSearchParams({ startDate, endDate, timezone, userId });
+  const response = await apiCall<unknown>(
+    `/generic-health/stress-report?${params.toString()}`,
+    { method: 'GET' }
+  );
+  return stressReportResponseSchema.parse(response);
+};
 
 export const fetchHeartRateReport = async (
   startDate: string,

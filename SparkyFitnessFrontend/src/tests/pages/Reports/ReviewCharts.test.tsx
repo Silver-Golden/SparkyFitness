@@ -174,7 +174,11 @@ test('honors the 12-hour time preference for stress instants', async () => {
   const { container } = renderWithPreferences(
     <StressChart
       title="Stress"
-      data={[{ time: '2026-01-01T00:00:00Z', stress_level: 20 }]}
+      data={{
+        aggregated: false,
+        bucketMilliseconds: null,
+        points: [{ time: '2026-01-01T00:00:00Z', stress_level: 20, count: 1 }],
+      }}
     />,
     'h:mm a'
   );
@@ -195,10 +199,14 @@ test('formats stress readings as instants on both sides of a local year boundary
   const { container } = renderWithPreferences(
     <StressChart
       title="Stress"
-      data={[
-        { time: '2026-01-01T00:00:00Z', stress_level: 20 },
-        { time: '2026-01-01T16:00:00Z', stress_level: 30 },
-      ]}
+      data={{
+        aggregated: false,
+        bucketMilliseconds: null,
+        points: [
+          { time: '2026-01-01T00:00:00Z', stress_level: 20, count: 1 },
+          { time: '2026-01-01T16:00:00Z', stress_level: 30, count: 1 },
+        ],
+      }}
     />
   );
   await waitFor(() => {

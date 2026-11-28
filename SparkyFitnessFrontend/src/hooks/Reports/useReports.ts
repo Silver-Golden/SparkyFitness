@@ -1,5 +1,5 @@
 import { loadDailySummaryRange } from '@/api/Diary/dailySummaryService';
-import { fetchCustomEntries } from '@/api/CheckIn/checkInService';
+import { fetchStressReport } from '@/api/Health/genericHealthService';
 import { checkInKeys } from '@/api/keys/checkin';
 import { reportKeys } from '@/api/keys/reports';
 import {
@@ -12,38 +12,28 @@ import {
   getWorkoutDays,
   loadReportsData,
 } from '@/api/Reports/reportsService';
-import { parseStressMeasurement } from '@/utils/reportUtil';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { useCustomCategories } from '../CheckIn/useCheckIn';
 import type { DailyCalorieBalanceRow } from '@workspace/shared';
 
-export const useRawStressData = (userId?: string | null) => {
-  const { data: categories } = useCustomCategories(userId);
+export const useRawStressData = (
+  userId: string | null,
+  startDate: string,
+  endDate: string,
+  timezone: string,
+  enabled: boolean
+) => {
   const { t } = useTranslation();
-  const categoryId = categories?.find(
-    (cat) => cat.name === 'Raw Stress Data'
-  )?.id;
 
   return useQuery({
-    queryKey: checkInKeys.rawStressData(userId!, categoryId!),
-    queryFn: async () => {
-      const customMeasurements = await fetchCustomEntries(
-        categoryId as string,
-        userId!
-      );
-      let allStressDataPoints: ReturnType<typeof parseStressMeasurement> = [];
-
-      customMeasurements.forEach((measurement: { value: string | number }) => {
-        const parsedPoints = parseStressMeasurement(measurement.value);
-        if (parsedPoints.length === 0)
-          console.error('Error parsing stress values.');
-        allStressDataPoints = allStressDataPoints.concat(parsedPoints);
-      });
-
-      return allStressDataPoints;
-    },
-    enabled: !!categoryId && !!userId,
+    queryKey: checkInKeys.rawStressData(
+      userId ?? '',
+      startDate,
+      endDate,
+      timezone
+    ),
+    queryFn: () => fetchStressReport(startDate, endDate, timezone, userId!),
+    enabled: enabled && !!userId && !!startDate && !!endDate && !!timezone,
     meta: {
       errorMessage: t(
         'reports.failedToLoadStress',

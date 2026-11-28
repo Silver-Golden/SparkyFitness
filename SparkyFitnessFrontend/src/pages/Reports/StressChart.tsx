@@ -14,13 +14,10 @@ import { useTranslation } from 'react-i18next';
 import { useIsMounted } from '@/hooks/useIsMounted';
 import { YearBoundaryLines } from '@/components/YearBoundaryLines';
 import { dateAxisPoints } from '@/utils/yearBoundaryLines';
-interface StressDataPoint {
-  time: string;
-  stress_level: number;
-}
+import type { StressReportResponse } from '@workspace/shared';
 
 interface StressChartProps {
-  data: StressDataPoint[];
+  data: StressReportResponse;
   title: string;
 }
 
@@ -29,11 +26,7 @@ const StressChart = ({ data, title }: StressChartProps) => {
   const { formatTime, formatDateInUserTimezone, timezone } = usePreferences();
   const isMounted = useIsMounted();
 
-  // Filter out data points where 'data' is -1 or -2 (Garmin's way of indicating no data)
-  const filteredData = data.filter((point) => point.stress_level >= 0);
-
-  // Format data for recharts
-  const formattedData = filteredData.map((point) => ({
+  const formattedData = data.points.map((point) => ({
     time: point.time,
     Stress: point.stress_level,
   }));
@@ -66,6 +59,15 @@ const StressChart = ({ data, title }: StressChartProps) => {
         <CardTitle>{title}</CardTitle>
       </CardHeader>
       <CardContent>
+        {data.aggregated && (
+          <p className="text-sm text-muted-foreground">
+            {t(
+              'reports.stressChart.aggregatedNotice',
+              'Showing averages in time buckets of {{seconds}} seconds.',
+              { seconds: Math.round((data.bucketMilliseconds ?? 0) / 1000) }
+            )}
+          </p>
+        )}
         {formattedData.length > 0 ? (
           <ResponsiveContainer
             width="100%"
@@ -97,7 +99,16 @@ const StressChart = ({ data, title }: StressChartProps) => {
               <Tooltip
                 labelFormatter={(value) => formatTimestamp(String(value))}
               />
-              <Bar dataKey="Stress" fill="#FC8A15" isAnimationActive={false} />
+              <Bar
+                dataKey="Stress"
+                name={
+                  data.aggregated
+                    ? t('reports.stressChart.average', 'Average stress')
+                    : t('reports.stressChart.reading', 'Stress')
+                }
+                fill="#FC8A15"
+                isAnimationActive={false}
+              />
             </BarChart>
           </ResponsiveContainer>
         ) : (
