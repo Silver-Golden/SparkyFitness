@@ -16,14 +16,23 @@ import {
   compareDays,
   instantToDay,
   heartRateReportQuerySchema,
+  stressReportQuerySchema,
 } from '@workspace/shared';
 import { getHeartRateReport } from '../models/heartRateReportRepository.js';
+import { getStressReport } from '../models/stressReportRepository.js';
 
 const router = express.Router();
 router.use(express.json());
 router.use('/heart-rate-report', (req, res, next) => {
   if (!heartRateReportQuerySchema.safeParse(req.query).success) {
     res.status(400).json({ error: 'Invalid heart rate report parameters' });
+    return;
+  }
+  next();
+});
+router.use('/stress-report', (req, res, next) => {
+  if (!stressReportQuerySchema.safeParse(req.query).success) {
+    res.status(400).json({ error: 'Invalid stress report parameters' });
     return;
   }
   next();
@@ -38,6 +47,61 @@ router.use('/heart-rate-report', (req, res, next) => {
 router.use(checkPermissionMiddleware('checkin'));
 
 const DATE_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * @swagger
+ * /generic-health/stress-report:
+ *   get:
+ *     summary: Get raw stress readings or bounded time-bucket averages
+ *     tags: [Wellness & Metrics]
+ *     parameters:
+ *       - in: query
+ *         name: startDate
+ *         required: true
+ *         schema: { type: string, format: date }
+ *       - in: query
+ *         name: endDate
+ *         required: true
+ *         schema: { type: string, format: date }
+ *       - in: query
+ *         name: timezone
+ *         required: true
+ *         schema: { type: string }
+ *       - in: query
+ *         name: userId
+ *         schema: { type: string, format: uuid }
+ *     responses:
+ *       200:
+ *         description: Sorted readings or time-bucket averages.
+ *       400:
+ *         description: Invalid date, timezone or user ID.
+ *       403:
+ *         description: Check-in access denied.
+ */
+const getStressReportHandler: RequestHandler = async (req, res, next) => {
+  try {
+    const parsed = stressReportQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid stress report parameters' });
+      return;
+    }
+    const { startDate, endDate, timezone, userId } = parsed.data;
+    const target = userId || req.userId;
+    const actor = req.originalUserId || req.authenticatedUserId || req.userId;
+    if (
+      target !== actor &&
+      !(await canAccessUserData(target, 'checkin_read', actor))
+    ) {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+    res.json(
+      await getStressReport(target, actor, startDate, endDate, timezone)
+    );
+  } catch (error) {
+    next(error);
+  }
+};
 
 /**
  * @swagger
@@ -488,6 +552,7 @@ const getWorkoutHrZonesHandler: RequestHandler = async (req, res, next) => {
 
 router.get('/metrics', getMetricsHandler);
 router.get('/heart-rate-report', getHeartRateReportHandler);
+router.get('/stress-report', getStressReportHandler);
 router.get('/samples', getHealthMetricSamplesHandler);
 router.post('/samples', postHealthMetricSamplesHandler);
 router.get('/vitals', getVitalsHandler);

@@ -22,6 +22,7 @@ import {
   CheckInMeasurementsResponse,
   CustomMeasurementsResponse,
   entryCaloriesCounted,
+  parseStressMeasurementValue,
 } from '@workspace/shared';
 import { CustomCategoriesResponse } from '@workspace/shared';
 import { formatHeight, formatWeight } from './unitConversions';
@@ -1117,42 +1118,20 @@ export const formatCustomChartData = (
 export const parseStressMeasurement = (
   value: string | number
 ): StressDataPoint[] => {
-  if (typeof value !== 'string') return [];
-
-  let cleaned = value.trim();
-
-  if (cleaned.startsWith('{"{') || cleaned.startsWith('{"{\\"')) {
-    cleaned = `[${cleaned.substring(1, cleaned.length - 1)}]`;
-  }
-
-  cleaned = cleaned.replace(/\\"/g, '"');
-
-  cleaned = cleaned.replace(/"(\{.*?\})"/g, '$1');
-
-  if (cleaned.match(/\}\s*\{/)) {
-    cleaned = `[${cleaned.replace(/\}\s*\{/g, '},{')}]`;
+  if (typeof value !== 'string') {
+    return [];
   }
 
   try {
-    const parsed: unknown = JSON.parse(cleaned);
-
-    if (Array.isArray(parsed)) {
-      const result: StressDataPoint[] = [];
-      parsed.forEach((val) => {
-        if (Array.isArray(val)) {
-          result.push(...(val as StressDataPoint[]));
-        } else if (typeof val === 'object' && val !== null) {
-          result.push(val as StressDataPoint);
-        }
-      });
-      return result;
-    }
-
-    if (typeof parsed === 'object' && parsed !== null) {
-      return [parsed as StressDataPoint];
-    }
-
-    return [];
+    return parseStressMeasurementValue(value).filter(
+      (item): item is StressDataPoint =>
+        typeof item === 'object' &&
+        item !== null &&
+        'time' in item &&
+        typeof item.time === 'string' &&
+        'stress_level' in item &&
+        typeof item.stress_level === 'number'
+    );
   } catch (error) {
     return [];
   }

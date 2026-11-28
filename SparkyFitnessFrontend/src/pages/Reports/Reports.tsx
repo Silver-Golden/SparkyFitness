@@ -68,6 +68,7 @@ const Reports = () => {
   const { data: profile } = useProfileQuery(activeUserId ?? undefined);
   const {
     formatDateInUserTimezone,
+    timezone,
     loggingLevel,
     energyUnit,
     convertEnergy,
@@ -204,8 +205,17 @@ const Reports = () => {
     startDate,
     endDate
   );
-  const { data: rawStressData = [], isLoading: stressLoading } =
-    useRawStressData(activeUserId);
+  const {
+    data: rawStressData,
+    isLoading: stressLoading,
+    isError: stressError,
+  } = useRawStressData(
+    activeUserId,
+    startDate,
+    endDate,
+    timezone,
+    activeTab === 'stress-analytics'
+  );
   const { data: exerciseDashboardData, isLoading: dashboardLoading } =
     useExerciseDashboardData(startDate, endDate, activeUserId);
   const { data: fastingData = [], isLoading: fastingLoading } =
@@ -228,7 +238,6 @@ const Reports = () => {
     !endDate ||
     customNutrientsLoading ||
     moodLoading ||
-    stressLoading ||
     dashboardLoading ||
     fastingLoading ||
     reportsLoading ||
@@ -432,7 +441,21 @@ const Reports = () => {
         return (
           <div className="space-y-6">
             <ChartErrorBoundary>
-              {rawStressData?.length > 0 ? (
+              {stressLoading ? (
+                <p>
+                  {t(
+                    'reports.stressChart.loadingStressData',
+                    'Loading stress data...'
+                  )}
+                </p>
+              ) : stressError ? (
+                <p>
+                  {t(
+                    'reports.failedToLoadStress',
+                    'Failed to load stress data.'
+                  )}
+                </p>
+              ) : rawStressData?.points.length ? (
                 <StressChart
                   title={t('reports.stressChartTitle', 'Raw Stress Levels')}
                   data={rawStressData}

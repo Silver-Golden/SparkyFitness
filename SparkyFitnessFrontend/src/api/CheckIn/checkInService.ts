@@ -171,18 +171,6 @@ export const getMostRecentMeasurement = async (
   return recentCheckInMeasurementsSchema.parse(response);
 };
 
-export const fetchCustomEntries = async (
-  categoryId: string,
-  userId?: string
-) => {
-  const params = new URLSearchParams({ category_id: categoryId });
-  if (userId) params.append('userId', userId);
-
-  return apiCall(`/measurements/custom-entries?${params.toString()}`, {
-    method: 'GET',
-  });
-};
-
 export const createCustomCategory = async (body: {
   name: string;
   display_name: string;

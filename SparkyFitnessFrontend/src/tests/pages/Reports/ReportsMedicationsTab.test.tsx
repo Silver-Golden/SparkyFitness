@@ -42,6 +42,7 @@ jest.mock('@/contexts/ActiveUserContext', () => ({
 jest.mock('@/contexts/PreferencesContext', () => ({
   usePreferences: () => ({
     formatDateInUserTimezone: () => '2026-11-01',
+    timezone: 'Europe/Dublin',
     loggingLevel: 'ERROR',
     energyUnit: 'kcal',
     convertEnergy: (value: number) => value,
@@ -56,6 +57,15 @@ jest.mock('@/contexts/PreferencesContext', () => ({
 
 // Data hooks: everything loaded and empty.
 const mockLoaded = () => ({ data: [], isLoading: false });
+const mockRawStressData = jest.fn(
+  (
+    _userId: string | null,
+    _startDate: string,
+    _endDate: string,
+    _timezone: string,
+    _enabled: boolean
+  ) => ({ data: undefined, isLoading: false, isError: false })
+);
 jest.mock('@/hooks/Settings/useProfile', () => ({
   useProfileQuery: () => ({ data: undefined }),
 }));
@@ -68,7 +78,13 @@ jest.mock('@/hooks/CheckIn/useMood', () => ({
 jest.mock('@/hooks/Reports/useReports', () => ({
   useCalorieBalanceRange: () => ({ data: undefined, isLoading: false }),
   useExerciseDashboardData: () => ({ data: undefined, isLoading: false }),
-  useRawStressData: () => mockLoaded(),
+  useRawStressData: (
+    userId: string | null,
+    startDate: string,
+    endDate: string,
+    timezone: string,
+    enabled: boolean
+  ) => mockRawStressData(userId, startDate, endDate, timezone, enabled),
   useReportsData: () => ({ data: {}, isLoading: false }),
 }));
 jest.mock('@/hooks/Fasting/useFasting', () => ({
@@ -97,10 +113,14 @@ jest.mock('@/components/ui/DateRangeWithPresets', () => ({
   DateRangePickerWithPresets: ({
     onAllData,
     onSelectionStart,
+    onStartDateChange,
+    onEndDateChange,
     allDataLoading,
   }: {
     onAllData: () => Promise<boolean>;
     onSelectionStart: () => void;
+    onStartDateChange: (day: string) => void;
+    onEndDateChange: (day: string) => void;
     allDataLoading: boolean;
   }) => (
     <>
@@ -108,6 +128,14 @@ jest.mock('@/components/ui/DateRangeWithPresets', () => ({
         All Data
       </button>
       <button onClick={onSelectionStart}>Other range</button>
+      <button
+        onClick={() => {
+          onStartDateChange('2026-10-25');
+          onEndDateChange('2026-10-31');
+        }}
+      >
+        Select stress range
+      </button>
     </>
   ),
 }));
@@ -193,6 +221,28 @@ describe('Reports > Medications by address', () => {
     mockActingOnBehalf = false;
     mockActiveUserId = 'user-1';
     setWebFeatureChoices({});
+  });
+
+  it('passes selected dates and active tab to the stress query', () => {
+    renderReports();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Select stress range' })
+    );
+    expect(mockRawStressData).toHaveBeenLastCalledWith(
+      'user-1',
+      '2026-10-25',
+      '2026-10-31',
+      'Europe/Dublin',
+      false
+    );
+    fireEvent.click(screen.getByRole('button', { name: /^stress$/i }));
+    expect(mockRawStressData).toHaveBeenLastCalledWith(
+      'user-1',
+      '2026-10-25',
+      '2026-10-31',
+      'Europe/Dublin',
+      true
+    );
   });
 
   describe('All Data selection', () => {

@@ -69,6 +69,7 @@ pnpm exec eslint routes/v2/foodRoutes.ts services/foodCoreService.ts
 
 - Glucose / CGM uses the existing generic health samples API and `health_metric_samples` RLS. `blood_glucose` samples store `mmol_l` plus optional source bundle attribution; `user_preferences.default_glucose_unit` is a validated display-only preference shared by mobile and web; setup and deployment notes are in `docs/src/features/cgm.md`.
 - Heart Rate Reports use `GET /generic-health/heart-rate-report` (`checkin_read`) for exact daily sums and workout matches; `models/heartRateReportRepository.ts` streams RLS-scoped buckets and identifies the raw-sample days needed for visible workouts.
+- Stress Reports use `GET /generic-health/stress-report` (`checkin_read`); `models/stressReportRepository.ts` streams raw custom measurements, filters their timestamps and returns individual readings or bounded time-bucket averages.
 
 - Family diary copies: `foodEntryRoutes.ts` exposes actor-scoped reviewed and selected copies in both directions. `foodEntryService.ts` checks the real actor's copy grant; `models/foodEntry.ts` rechecks reviewed rows and writes the whole copy atomically. `GET /meal-types/family/:familyUserId` reads recipient meal types under the same copy permission without switching profiles. Existing web `/copy-to-user` stays context-scoped.
 

@@ -5891,6 +5891,9 @@
       "brpm": "brpm"
     },
     "stressChart": {
+      "aggregatedNotice": "Showing averages in time buckets of {{seconds}} seconds.",
+      "average": "Average stress",
+      "reading": "Stress",
       "loadingStressData": "Loading stress data...",
       "noStressDataAvailableFor": "No stress data available for this period."
     },
