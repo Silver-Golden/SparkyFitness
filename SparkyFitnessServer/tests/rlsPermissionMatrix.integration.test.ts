@@ -59,6 +59,7 @@ import {
   challengeRulesSchema,
 } from '@workspace/shared';
 import { getEarliestReportDate } from '../models/reportHistoryRepository.js';
+import { getHeartRateReport } from '../models/heartRateReportRepository.js';
 
 // Probe the app role RLS actually needs, with a short timeout, using a
 // standalone client. Returns false on any failure so the suite skips rather
@@ -162,6 +163,70 @@ describe.runIf(RUN)('RLS permission matrix', () => {
       sys.release();
     }
     await endPool();
+  });
+
+  it('scopes heart-rate summaries and workout matching to the actual actor', async () => {
+    const sys = await getSystemClient();
+    let workoutId: string | undefined;
+    try {
+      const workout = await sys.query(
+        `INSERT INTO exercise_entries (user_id, entry_date, entry_time, duration_minutes, calories_burned, exercise_name)
+         VALUES ($1, '1995-01-01', '10:00', 30, 100, 'RLS report workout') RETURNING id`,
+        [OWNER]
+      );
+      workoutId = workout.rows[0].id;
+      await sys.query(
+        `INSERT INTO health_metric_samples (user_id, metric, entry_date, source_provider, samples)
+         VALUES ($1, 'heart_rate', '1995-01-01', 'rls-report-summary', '[{"t":"1995-01-01T10:15:00Z","bpm":100}]')`,
+        [OWNER]
+      );
+      const own = await getHeartRateReport(
+        OWNER,
+        OWNER,
+        '1995-01-01',
+        '1995-01-01',
+        'UTC',
+        'UTC'
+      );
+      expect(own.days).toEqual([
+        { date: '1995-01-01', count: 1, sum: 100, min: 100, max: 100 },
+      ]);
+      expect(own.matchedWorkoutIds).toEqual([workoutId]);
+      expect(own.workoutSampleDays[workoutId!]).toEqual(['1995-01-01']);
+      const reportDelegate = await getHeartRateReport(
+        OWNER,
+        D.reports,
+        '1995-01-01',
+        '1995-01-01',
+        'UTC',
+        'UTC'
+      );
+      expect(reportDelegate).toEqual(own);
+      const unrelated = await getHeartRateReport(
+        OWNER,
+        D.none,
+        '1995-01-01',
+        '1995-01-01',
+        'UTC',
+        'UTC'
+      );
+      expect(unrelated).toEqual({
+        days: [],
+        matchedWorkoutIds: [],
+        workoutSampleDays: {},
+      });
+    } finally {
+      await sys.query(
+        "DELETE FROM health_metric_samples WHERE user_id = $1 AND source_provider = 'rls-report-summary'",
+        [OWNER]
+      );
+      if (workoutId) {
+        await sys.query('DELETE FROM exercise_entries WHERE id = $1', [
+          workoutId,
+        ]);
+      }
+      sys.release();
+    }
   });
 
   it('only discovers dates the actor may read, including cycle symptom privacy', async () => {

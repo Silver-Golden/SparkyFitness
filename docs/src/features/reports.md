@@ -40,6 +40,9 @@ Oral Care reports retain their 366-day limit and show a notice when a longer ran
 
 Compare has its own date controls, and fixed-window cards retain their own windows rather than following Quick select.
 
+The Heart Rate report paginates workout details for long histories; use Previous and Next to browse every workout.  
+The range overview uses exact daily averages, and loads individual heart-rate readings for the focused window and visible workouts.
+
 - - -
 
 ### Nutrients

@@ -47,6 +47,7 @@ export * from './schemas/api/WaterIntake.api.zod.ts';
 export * from './schemas/api/WaterContainers.api.zod.ts';
 export * from './schemas/api/HydrationNutritionRange.api.zod.ts';
 export * from './schemas/api/ReportHistory.api.zod.ts';
+export * from './schemas/api/HeartRateReport.api.zod.ts';
 export * from './schemas/api/WorkoutDays.api.zod.ts';
 export * from './schemas/api/LabReportScan.api.zod.ts';
 export * from './schemas/api/LabResults.api.zod.ts';

@@ -290,7 +290,11 @@ const HeartRateRangeTimeline: React.FC<HeartRateRangeTimelineProps> = ({
                     'rangeHeartRateZoneGradient'
                   )}
                   strokeWidth={2.2}
-                  dot={isDetailed ? false : { r: 3.5, fill: '#f43f5e' }}
+                  dot={
+                    isDetailed || rangeChartPoints.length >= 100
+                      ? false
+                      : { r: 3.5, fill: '#f43f5e' }
+                  }
                   activeDot={{
                     r: 5,
                     fill: '#f43f5e',

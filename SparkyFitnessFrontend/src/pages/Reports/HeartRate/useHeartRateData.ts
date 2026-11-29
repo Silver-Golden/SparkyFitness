@@ -1,14 +1,16 @@
 import { useMemo } from 'react';
-import { restingHeartRateTrendDelta } from '@workspace/shared';
+import { isValidTimeZone, restingHeartRateTrendDelta } from '@workspace/shared';
 import { usePreferences } from '@/contexts/PreferencesContext';
+import { useActiveUser } from '@/contexts/ActiveUserContext';
 import { useSleepEntriesQuery } from '@/hooks/CheckIn/useSleep';
 import { useResolvedHeartRateZones } from '@/hooks/Settings/useHeartRateZones';
 import {
   useDailyHealthMetrics,
   useHealthMetricSamples,
+  useHeartRateReport,
 } from '@/hooks/useGenericHealth';
 import { DailyExerciseEntry } from '@/types/reports';
-import { samplesForDay } from '@/utils/healthMetricSamples';
+import { indexSamplesByDay } from '@/utils/healthMetricSamples';
 import { dayStringToMs, msToDayString } from '@/utils/heartRateWindow';
 import { zoneGradientStops } from '@/utils/heartRateZoneBands';
 import { formatTimeOfDayString } from '@/utils/timeFormatters';
@@ -60,17 +62,39 @@ export const useHeartRateData = (
 ) => {
   const { t } = useTranslation();
   const { timezone, timeFormat } = usePreferences();
+  const { activeUserId } = useActiveUser();
   const { dayWindow, zoomDays, isDetailed, focusedDate } = heartRateWindow;
 
   // The person's own zones decide where the line changes color
   const zones = useResolvedHeartRateZones();
   const { bands } = zones;
 
-  // Query health metric continuous samples across the entire selected date range
-  const { data: hrSampleBuckets = [] } = useHealthMetricSamples(
-    'heart_rate',
+  const browserTimezone =
+    Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const summaryQuery = useHeartRateReport(
     startDate,
-    endDate
+    endDate,
+    browserTimezone,
+    timezone || 'UTC',
+    activeUserId ?? undefined
+  );
+  const summary = summaryQuery.data;
+  const matchedWorkoutIds = useMemo(
+    () => new Set(summary?.matchedWorkoutIds ?? []),
+    [summary]
+  );
+  // Full-range samples can be hundreds of megabytes.
+  // Fetch raw readings only for the detailed window; daily totals preserve the full-range chart.
+  const rawQuery = useHealthMetricSamples(
+    'heart_rate',
+    isDetailed ? dayWindow.start : focusedDate,
+    isDetailed ? dayWindow.end : focusedDate,
+    activeUserId ?? undefined
+  );
+  const hrSampleBuckets = useMemo(() => rawQuery.data ?? [], [rawQuery.data]);
+  const samplesByDay = useMemo(
+    () => indexSamplesByDay(hrSampleBuckets),
+    [hrSampleBuckets]
   );
 
   // Query sleep entries across the date range to anchor realistic bedtime, wake time, and sleep resting HR
@@ -113,39 +137,9 @@ export const useHeartRateData = (
         return true;
       }
 
-      // 2. Check if continuous wear series in hrSampleBuckets covers this workout
-      const samples = samplesForDay(hrSampleBuckets, d);
-      if (samples.length === 0) return false;
-
-      const hasExplicitSample = (
-        samples as Array<{ ex?: string; bpm?: number }>
-      ).some(
-        (s) =>
-          (s.ex === e.id || s.ex === name || s.ex === e['exercise_name']) &&
-          (s.bpm ?? 0) > 0
-      );
-      if (hasExplicitSample) return true;
-
-      // Check workout time window
-      const rawTime =
-        typeof e['entry_time'] === 'string' ? e['entry_time'] : null;
-      if (rawTime && rawTime.includes(':')) {
-        const [hStr, mStr] = rawTime.split(':');
-        const startMin =
-          parseInt(hStr || '0', 10) * 60 + parseInt(mStr || '0', 10);
-        const durMin = Math.max(1, Math.round(Number(e.duration_minutes || 0)));
-        const endMin = startMin + durMin;
-        return (samples as Array<{ t?: string; bpm?: number }>).some((s) => {
-          if (!s.t || (s.bpm ?? 0) <= 0) return false;
-          const dt = new Date(s.t);
-          const sMin = dt.getHours() * 60 + dt.getMinutes();
-          return sMin >= startMin && sMin <= endMin;
-        });
-      }
-
-      return false;
+      return matchedWorkoutIds.has(e.id);
     });
-  }, [exerciseEntries, hrSampleBuckets, startDate, endDate]);
+  }, [exerciseEntries, matchedWorkoutIds, startDate, endDate]);
 
   // Fetch daily health metrics (where synced Apple Health, Garmin, and Polar resting HR live)
   const { data: dailyHealthMetrics = [] } = useDailyHealthMetrics(
@@ -193,20 +187,29 @@ export const useHeartRateData = (
 
   // Derive morning and evening sleep windows for the focused date in the user's timezone
   const daySleepWindows = useMemo(() => {
-    const parseTimeInZone = (isoStr: string | null | undefined) => {
-      if (!isoStr) return null;
-      const d = new Date(isoStr);
-      if (Number.isNaN(d.getTime())) return null;
-      try {
-        const formatter = new Intl.DateTimeFormat('en-GB', {
-          timeZone: timezone || 'UTC',
+    // Sleep searches may visit thousands of nights; constructing an Intl
+    // formatter for every entry makes long reports unnecessarily expensive.
+    const zone = timezone || 'UTC';
+    const formatter = isValidTimeZone(zone)
+      ? new Intl.DateTimeFormat('en-GB', {
+          timeZone: zone,
           year: 'numeric',
           month: '2-digit',
           day: '2-digit',
           hour: '2-digit',
           minute: '2-digit',
           hour12: false,
-        });
+        })
+      : null;
+    const parseTimeInZone = (isoStr: string | null | undefined) => {
+      if (!isoStr) {
+        return null;
+      }
+      const d = new Date(isoStr);
+      if (Number.isNaN(d.getTime())) {
+        return null;
+      }
+      if (formatter) {
         const parts = formatter.formatToParts(d);
         const year = parts.find((p) => p.type === 'year')?.value ?? '';
         const month = parts.find((p) => p.type === 'month')?.value ?? '';
@@ -226,7 +229,7 @@ export const useHeartRateData = (
           minutesFromMidnight: hour * 60 + minute,
           timeStr: `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`,
         };
-      } catch {
+      } else {
         const h = d.getHours();
         const m = d.getMinutes();
         return {
@@ -323,7 +326,7 @@ export const useHeartRateData = (
 
   const daySamples = useMemo(() => {
     return (
-      samplesForDay(hrSampleBuckets, focusedDate) as Array<{
+      (samplesByDay.get(focusedDate) ?? []) as Array<{
         t: string;
         bpm: number;
         ex?: string;
@@ -332,7 +335,7 @@ export const useHeartRateData = (
     )
       .filter((s) => typeof s.bpm === 'number' && s.bpm > 0 && s.t)
       .sort((a, b) => new Date(a.t).getTime() - new Date(b.t).getTime());
-  }, [hrSampleBuckets, focusedDate]);
+  }, [samplesByDay, focusedDate]);
 
   // Workouts on the selected day
   const dayWorkouts = useMemo(() => {
@@ -608,6 +611,9 @@ export const useHeartRateData = (
   // FULL DATE RANGE TIMELINE (CONTINUOUS TELEMETRY + WORKOUTS + RESTING HR)
   // ==========================================================================
   const rangePoints = useMemo(() => {
+    if (!isDetailed) {
+      return [];
+    }
     const points: Array<{
       timestamp: number;
       date: string;
@@ -669,7 +675,13 @@ export const useHeartRateData = (
 
     points.sort((a, b) => a.timestamp - b.timestamp);
     return points;
-  }, [hrSampleBuckets, mergedRestingHeartRateData, workoutNameById, t]);
+  }, [
+    hrSampleBuckets,
+    mergedRestingHeartRateData,
+    workoutNameById,
+    t,
+    isDetailed,
+  ]);
 
   // Recorded readings inside the brush window
   const windowPoints = useMemo(
@@ -682,28 +694,17 @@ export const useHeartRateData = (
 
   // One averaged point per day for windows too long to show every reading
   const dailyAveragePoints = useMemo(() => {
-    const byDate = new Map<
-      string,
-      { sum: number; count: number; restingHr: number | null }
-    >();
-    windowPoints.forEach((p) => {
-      const entry = byDate.get(p.date) ?? {
-        sum: 0,
-        count: 0,
-        restingHr: p.restingHr,
-      };
-      entry.sum += p.bpm;
-      entry.count += 1;
-      byDate.set(p.date, entry);
-    });
-    const daily = Array.from(byDate.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, e]) => ({
+    const rhrByDate = new Map(
+      mergedRestingHeartRateData.map((r) => [r.date, r.resting_heart_rate])
+    );
+    const daily = (summary?.days ?? [])
+      .filter((day) => day.date >= dayWindow.start && day.date <= dayWindow.end)
+      .map(({ date, sum, count }) => ({
         timestamp: new Date(`${date}T12:00:00`).getTime(),
         date,
         timeLabel: date.slice(5),
-        bpm: Math.round(e.sum / e.count),
-        restingHr: e.restingHr,
+        bpm: Math.round(sum / count),
+        restingHr: rhrByDate.get(date) ?? null,
         isWorkout: false,
         workoutName: null as string | null,
         elevatedBpm: null as number | null,
@@ -711,24 +712,15 @@ export const useHeartRateData = (
     // Consecutive days are about 24h apart; a longer jump means a missing day,
     // so the line breaks there instead of joining the two days
     return withGapBreaks(daily, 36 * 60 * 60 * 1000);
-  }, [windowPoints]);
+  }, [summary, dayWindow, mergedRestingHeartRateData]);
 
   // Daily averages over the whole report range, drawn in the brush strip
   const overviewSeries = useMemo(() => {
-    const byDate = new Map<string, { sum: number; count: number }>();
-    rangePoints.forEach((p) => {
-      const entry = byDate.get(p.date) ?? { sum: 0, count: 0 };
-      entry.sum += p.bpm;
-      entry.count += 1;
-      byDate.set(p.date, entry);
-    });
-    return Array.from(byDate.entries())
-      .sort(([x], [y]) => x.localeCompare(y))
-      .map(([date, e]) => ({
-        ms: dayStringToMs(date) + 12 * 60 * 60 * 1000,
-        value: e.sum / e.count,
-      }));
-  }, [rangePoints]);
+    return (summary?.days ?? []).map(({ date, sum, count }) => ({
+      ms: dayStringToMs(date) + 12 * 60 * 60 * 1000,
+      value: sum / count,
+    }));
+  }, [summary]);
 
   // Workout start and end instants (browser time, like the reading labels)
   const workoutIntervals = useMemo(
@@ -756,9 +748,22 @@ export const useHeartRateData = (
   // Readings, with the highest reading of each stretch above 100 bpm outside
   // exercise and sleep marked as elevated
   const detailedPoints = useMemo(() => {
+    // The full-history chart displays daily averages, so building detailed
+    // overlays for every reading would only scan years of unused intervals.
+    if (!isDetailed) {
+      return [];
+    }
+    // Only overlapping sleep can affect these sorted readings; scanning years
+    // of unrelated nights for every minute makes a detailed window stall.
+    const firstTimestamp = windowPoints[0]?.timestamp ?? Infinity;
+    const lastTimestamp =
+      windowPoints[windowPoints.length - 1]?.timestamp ?? -Infinity;
     const sleepSpans = sleepEntries
       .filter((s) => s.bedtime && s.wake_time)
-      .map((s) => [Date.parse(s.bedtime!), Date.parse(s.wake_time!)]);
+      .map((s) => [Date.parse(s.bedtime!), Date.parse(s.wake_time!)])
+      .filter(
+        ([start, end]) => start! <= lastTimestamp && end! >= firstTimestamp
+      );
     const quiet = (p: (typeof windowPoints)[number]) =>
       p.bpm >= 100 &&
       !p.isWorkout &&
@@ -790,7 +795,7 @@ export const useHeartRateData = (
       return { ...p, elevatedBpm: elevated };
     });
     return withGapBreaks(marked, gap);
-  }, [windowPoints, workoutIntervals, sleepEntries]);
+  }, [windowPoints, workoutIntervals, sleepEntries, isDetailed]);
 
   const rangeChartPoints = isDetailed ? detailedPoints : dailyAveragePoints;
 
@@ -803,7 +808,10 @@ export const useHeartRateData = (
 
   // Stats for the visible window, from recorded readings
   const activeRangeStats = useMemo(() => {
-    if (windowPoints.length === 0) {
+    const visibleDays = (summary?.days ?? []).filter(
+      (day) => day.date >= dayWindow.start && day.date <= dayWindow.end
+    );
+    if (visibleDays.length === 0) {
       return {
         hasData: false,
         avgBpm: null,
@@ -816,10 +824,12 @@ export const useHeartRateData = (
     let sum = 0;
     let minBpm = Infinity;
     let maxBpm = -Infinity;
-    windowPoints.forEach((p) => {
-      sum += p.bpm;
-      minBpm = Math.min(minBpm, p.bpm);
-      maxBpm = Math.max(maxBpm, p.bpm);
+    let count = 0;
+    visibleDays.forEach((day) => {
+      sum += day.sum;
+      count += day.count;
+      minBpm = Math.min(minBpm, day.min);
+      maxBpm = Math.max(maxBpm, day.max);
     });
     const windowRhrs = mergedRestingHeartRateData.filter(
       (r) =>
@@ -830,7 +840,7 @@ export const useHeartRateData = (
     );
     return {
       hasData: true,
-      avgBpm: Math.round(sum / windowPoints.length),
+      avgBpm: Math.round(sum / count),
       restingHr:
         windowRhrs.length > 0
           ? Math.round(
@@ -845,7 +855,7 @@ export const useHeartRateData = (
         return d >= dayWindow.start && d <= dayWindow.end;
       }).length,
     };
-  }, [windowPoints, mergedRestingHeartRateData, relevantWorkouts, dayWindow]);
+  }, [summary, mergedRestingHeartRateData, relevantWorkouts, dayWindow]);
 
   // Sleep and workout shading plus x-axis ticks for the multi-day chart
   const rangeChartDecor = useMemo(() => {
@@ -1021,6 +1031,9 @@ export const useHeartRateData = (
     hrSampleBuckets,
     sleepEntries,
     dailyHealthMetrics,
+    summaryQuery,
+    rawQuery,
+    workoutSampleDays: summary?.workoutSampleDays ?? {},
   };
 };
 

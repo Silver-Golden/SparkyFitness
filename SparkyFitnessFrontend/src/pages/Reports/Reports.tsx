@@ -385,6 +385,7 @@ const Reports = () => {
         return (
           <ChartErrorBoundary>
             <HeartRateAnalyticsCard
+              key={`${profileKey}:${startDate}:${endDate}`}
               startDate={startDate}
               endDate={endDate}
               exerciseEntries={exerciseEntries}

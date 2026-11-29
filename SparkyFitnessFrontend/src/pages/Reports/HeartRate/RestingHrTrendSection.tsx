@@ -226,28 +226,34 @@ const RestingHrTrendSection: React.FC<RestingHrTrendSectionProps> = ({
                   strokeWidth: 2,
                   cursor: 'pointer',
                 }}
-                dot={(props) => {
-                  const { cx, cy, payload } = props;
-                  const isCurrent = payload.date === focusedDate && isSingleDay;
-                  return (
-                    <circle
-                      key={`dot-${payload.date}`}
-                      cx={cx}
-                      cy={cy}
-                      r={isCurrent ? 5.5 : 3.5}
-                      fill={isCurrent ? '#22c55e' : '#16a34a'}
-                      stroke={isCurrent ? '#ffffff' : 'none'}
-                      strokeWidth={isCurrent ? 2 : 0}
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => {
-                        setDayWindow({
-                          start: payload.date,
-                          end: payload.date,
-                        });
-                      }}
-                    />
-                  );
-                }}
+                dot={
+                  restingHrTrendStats.points.length >= 100
+                    ? false
+                    : (props) => {
+                        const { cx, cy, payload } = props;
+                        const isCurrent =
+                          payload.date === focusedDate && isSingleDay;
+                        return (
+                          <circle
+                            key={`dot-${payload.date}`}
+                            cx={cx}
+                            cy={cy}
+                            r={isCurrent ? 5.5 : 3.5}
+                            fill={isCurrent ? '#22c55e' : '#16a34a'}
+                            stroke={isCurrent ? '#ffffff' : 'none'}
+                            strokeWidth={isCurrent ? 2 : 0}
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => {
+                              setDayWindow({
+                                start: payload.date,
+                                end: payload.date,
+                              });
+                            }}
+                          />
+                        );
+                      }
+                }
+                isAnimationActive={false}
               />
             </LineChart>
           </ResponsiveContainer>
