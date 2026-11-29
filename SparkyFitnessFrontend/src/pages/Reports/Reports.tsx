@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { format, parseISO, subYears } from 'date-fns';
 import { useTranslation } from 'react-i18next';
 import { FastingReport } from '@/pages/Reports/FastingReport';
 import MedicationReports from '@/pages/Reports/MedicationReports';
@@ -57,10 +58,13 @@ import { CustomCategoriesResponse } from '@workspace/shared';
 import { useDailyGoalsRange } from '@/hooks/Goals/useGoals';
 import { useSearchParams } from 'react-router-dom';
 import { CompareReport } from '@/pages/Reports/Compare/CompareReport';
+import { useReportHistory } from '@/hooks/Reports/useReportHistory';
+import { useAuth } from '@/hooks/useAuth';
 
 const Reports = () => {
   const { t } = useTranslation();
   const { activeUserId } = useActiveUser();
+  const { user } = useAuth();
   const { data: profile } = useProfileQuery(activeUserId ?? undefined);
   const {
     formatDateInUserTimezone,
@@ -118,6 +122,73 @@ const Reports = () => {
   );
 
   const [selectedTable, setSelectedTable] = useState<TableFilterValue>('all');
+  const profileKey = `${user?.id ?? ''}:${activeUserId ?? ''}`;
+  const [historyState, setHistoryState] = useState<{
+    profileKey: string;
+    loading: boolean;
+    notice: 'empty' | 'error' | 'long' | null;
+  }>({ profileKey, loading: false, notice: null });
+  if (historyState.profileKey !== profileKey) {
+    setHistoryState({ profileKey, loading: false, notice: null });
+  }
+  const historyLoading =
+    historyState.profileKey === profileKey && historyState.loading;
+  const historyNotice =
+    historyState.profileKey === profileKey ? historyState.notice : null;
+  const historyRequest = useRef(0);
+  const getReportHistory = useReportHistory();
+
+  useLayoutEffect(() => {
+    historyRequest.current += 1;
+    return () => {
+      historyRequest.current += 1;
+    };
+  }, [activeUserId, user?.id]);
+
+  const cancelHistorySelection = () => {
+    historyRequest.current += 1;
+    setHistoryState({ profileKey, loading: false, notice: null });
+  };
+
+  const handleAllData = async (): Promise<boolean> => {
+    if (!activeUserId) {
+      return false;
+    }
+    const request = ++historyRequest.current;
+    setHistoryState({ profileKey, loading: true, notice: null });
+    try {
+      const { earliestDate, today } = await getReportHistory(activeUserId);
+      if (request !== historyRequest.current) {
+        return false;
+      }
+      if (!earliestDate) {
+        setHistoryState({ profileKey, loading: false, notice: 'empty' });
+        return false;
+      }
+      setStartDate(earliestDate);
+      setEndDate(today);
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('startDate', earliestDate);
+        next.set('endDate', today);
+        return next;
+      });
+      setHistoryState({
+        profileKey,
+        loading: false,
+        notice:
+          earliestDate < format(subYears(parseISO(today), 5), 'yyyy-MM-dd')
+            ? 'long'
+            : null,
+      });
+      return true;
+    } catch {
+      if (request === historyRequest.current) {
+        setHistoryState({ profileKey, loading: false, notice: 'error' });
+      }
+      return false;
+    }
+  };
 
   const handleTabChange = (value: string) => {
     setActiveTab(value);
@@ -504,6 +575,9 @@ const Reports = () => {
           endDate={endDate}
           onStartDateChange={handleStartDateChange}
           onEndDateChange={handleEndDateChange}
+          onAllData={handleAllData}
+          onSelectionStart={cancelHistorySelection}
+          allDataLoading={historyLoading}
           activeTab={activeTab}
           onTabChange={handleTabChange}
           showDateRange={activeTab !== 'compare'}
@@ -511,6 +585,24 @@ const Reports = () => {
       ) : (
         <div>
           {t('reports.loadingDateControls', 'Loading date controls...')}
+        </div>
+      )}
+      {historyNotice && (
+        <div
+          role={historyNotice === 'error' ? 'alert' : 'status'}
+          className="text-sm text-muted-foreground"
+        >
+          {historyNotice === 'empty'
+            ? t('reports.allDataEmpty', 'No accessible report data was found.')
+            : historyNotice === 'error'
+              ? t(
+                  'reports.allDataError',
+                  'Could not find report history. Check your connection or server version and try again.'
+                )
+              : t(
+                  'reports.allDataLong',
+                  'Loading a history longer than five years may take longer. Custom measurements are sampled for large ranges.'
+                )}
         </div>
       )}
       {activeTab === 'compare' ? (

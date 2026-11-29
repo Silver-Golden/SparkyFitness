@@ -29,11 +29,16 @@ The below reports are available when using SparkyFitness in a web browser.
 > [!TIP]
 > Reports always show information from the **active profile**. If someone has given you **view reports** access in [Family & Friends Sharing](/features/family-friends-sharing), you can view their reports by selecting their profile from the top right corner.
 
-Use **Quick select** in the date picker to choose a range from the last 7 days through 5 years.  
+Use **Quick select** in the date picker to choose a range from the last 7 days through 5 years, or choose **All Data** for the earliest accessible report data through today.  
 The 2, 3, and 5-year options use calendar years ending today.  
+If no accessible data is found, the previous range stays selected.  
+Histories longer than five years begin loading immediately and display a warning because they can take longer.  
+For large ranges, custom measurements are sampled to at most 3,000 points per category.  
 Date chart tooltips include the year.  
 Thin red vertical markers show where a new year begins, with year labels where space permits.  
 Oral Care reports retain their 366-day limit and show a notice when a longer range is selected.
+
+Compare has its own date controls, and fixed-window cards retain their own windows rather than following Quick select.
 
 - - -
 

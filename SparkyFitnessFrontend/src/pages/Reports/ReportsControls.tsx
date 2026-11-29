@@ -26,6 +26,9 @@ interface ReportsControlsProps {
   activeTab: string;
   onTabChange: (tab: string) => void;
   showDateRange: boolean;
+  onAllData: () => Promise<boolean>;
+  onSelectionStart: () => void;
+  allDataLoading: boolean;
 }
 
 const ReportsControls = ({
@@ -36,6 +39,9 @@ const ReportsControls = ({
   activeTab,
   onTabChange,
   showDateRange,
+  onAllData,
+  onSelectionStart,
+  allDataLoading,
 }: ReportsControlsProps) => {
   const { t } = useTranslation();
   const { isShown } = useWebFeatures();
@@ -150,6 +156,9 @@ const ReportsControls = ({
               endDate={endDate}
               onStartDateChange={onStartDateChange}
               onEndDateChange={onEndDateChange}
+              onAllData={onAllData}
+              onSelectionStart={onSelectionStart}
+              allDataLoading={allDataLoading}
             />
           </div>
         </>

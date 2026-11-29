@@ -94,4 +94,39 @@ describe('the BMR of each day in Reports', () => {
       ['2026-10-20', 2036],
     ]);
   });
+
+  it('uses the latest body reading but only an exact-day measured BMR', async () => {
+    vi.mocked(reportRepository.getNutritionData).mockResolvedValue([
+      { date: '2026-10-01', calories: 1800 },
+      { date: '2026-10-02', calories: 1800 },
+      { date: '2026-10-03', calories: 1800 },
+      { date: '2026-10-04', calories: 1800 },
+    ]);
+    vi.mocked(reportRepository.getMeasurementData).mockResolvedValue([
+      { entry_date: '2026-10-02', weight: 80, height: 180, bmr: 1500 },
+      { entry_date: '2026-10-04', weight: 90, height: 180, bmr: null },
+    ]);
+    vi.mocked(preferenceRepository.getUserPreferences).mockResolvedValue({
+      ...CALORIE_RULE_DEFAULTS,
+      use_external_bmr: true,
+      timezone: 'UTC',
+    });
+    vi.mocked(
+      calorieRuleHistoryRepository.getCalorieRuleHistory
+    ).mockResolvedValue([]);
+    vi.mocked(bmrService.calculateBmr).mockImplementation(
+      (_algorithm, weight) => Number(weight) * 20
+    );
+
+    const { nutritionData } = await reportService.getReportsData(
+      'user-1',
+      'user-1',
+      '2026-10-01',
+      '2026-10-04'
+    );
+
+    expect(
+      nutritionData.map((day: Record<string, unknown>) => day.bmr)
+    ).toEqual([null, 1500, 1600, 1800]);
+  });
 });

@@ -1,4 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import Reports from '@/pages/Reports/Reports';
@@ -19,9 +25,17 @@ jest.mock(
   () => jest.requireActual('@/tests/mocks/webFeatures').cycleModule
 );
 let mockActingOnBehalf = false;
+let mockActiveUserId = 'user-1';
+const mockGetReportHistory = jest.fn();
+jest.mock('@/api/Reports/reportsService', () => ({
+  getReportHistory: (...args: unknown[]) => mockGetReportHistory(...args),
+}));
+jest.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ user: { id: 'user-1' } }),
+}));
 jest.mock('@/contexts/ActiveUserContext', () => ({
   useActiveUser: () => ({
-    activeUserId: 'user-1',
+    activeUserId: mockActiveUserId,
     isActingOnBehalf: mockActingOnBehalf,
   }),
 }));
@@ -80,7 +94,22 @@ jest.mock('@/pages/Reports/MedicationReports', () => ({
   default: () => <p>Medication report</p>,
 }));
 jest.mock('@/components/ui/DateRangeWithPresets', () => ({
-  DateRangePickerWithPresets: () => null,
+  DateRangePickerWithPresets: ({
+    onAllData,
+    onSelectionStart,
+    allDataLoading,
+  }: {
+    onAllData: () => Promise<boolean>;
+    onSelectionStart: () => void;
+    allDataLoading: boolean;
+  }) => (
+    <>
+      <button disabled={allDataLoading} onClick={() => void onAllData()}>
+        All Data
+      </button>
+      <button onClick={onSelectionStart}>Other range</button>
+    </>
+  ),
 }));
 jest.mock('@/pages/Reports/FastingReport', () => ({
   FastingReport: () => null,
@@ -162,7 +191,130 @@ describe('Reports > Medications by address', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockActingOnBehalf = false;
+    mockActiveUserId = 'user-1';
     setWebFeatureChoices({});
+  });
+
+  describe('All Data selection', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockActiveUserId = 'user-1';
+      setWebFeatureChoices({});
+    });
+
+    it('updates both URL endpoints and warns for a long history', async () => {
+      mockGetReportHistory.mockResolvedValue({
+        earliestDate: '2006-11-27',
+        today: '2026-11-28',
+      });
+      renderReports();
+      fireEvent.click(screen.getByRole('button', { name: 'All Data' }));
+      await waitFor(() =>
+        expect(screen.getByTestId('search')).toHaveTextContent(
+          'startDate=2006-11-27&endDate=2026-11-28'
+        )
+      );
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'longer than five years'
+      );
+    });
+
+    it.each([
+      [
+        'empty',
+        () => Promise.resolve({ earliestDate: null, today: '2026-11-28' }),
+        'No accessible report data',
+      ],
+      [
+        'failure',
+        () => Promise.reject(new Error('unavailable')),
+        'Could not find report history',
+      ],
+    ])('keeps the range on %s', async (_label, result, message) => {
+      mockGetReportHistory.mockImplementation(result);
+      renderReports();
+      fireEvent.click(screen.getByRole('button', { name: 'All Data' }));
+      expect(await screen.findByText(new RegExp(message))).toBeInTheDocument();
+      expect(screen.getByTestId('search')).not.toHaveTextContent('startDate=');
+    });
+
+    it('ignores a response after the profile changes', async () => {
+      let resolve: (value: {
+        earliestDate: string;
+        today: string;
+      }) => void = () => {};
+      mockGetReportHistory.mockImplementation(
+        () =>
+          new Promise((done) => {
+            resolve = done;
+          })
+      );
+      const { rerender } = renderReports();
+      fireEvent.click(screen.getByRole('button', { name: 'All Data' }));
+      mockActiveUserId = 'user-2';
+      rerender(
+        <MemoryRouter initialEntries={['/reports?tab=medications-reports']}>
+          <Reports />
+          <CurrentSearch />
+        </MemoryRouter>
+      );
+      await act(async () =>
+        resolve({ earliestDate: '2006-11-27', today: '2026-11-28' })
+      );
+      expect(screen.getByTestId('search')).not.toHaveTextContent('startDate=');
+      mockActiveUserId = 'user-1';
+      rerender(
+        <MemoryRouter initialEntries={['/reports?tab=medications-reports']}>
+          <Reports />
+          <CurrentSearch />
+        </MemoryRouter>
+      );
+      expect(screen.getByRole('button', { name: 'All Data' })).toBeEnabled();
+    });
+
+    it('ignores a response after another range is selected', async () => {
+      let resolve: (value: {
+        earliestDate: string;
+        today: string;
+      }) => void = () => {};
+      mockGetReportHistory.mockImplementation(
+        () =>
+          new Promise((done) => {
+            resolve = done;
+          })
+      );
+      renderReports();
+      fireEvent.click(screen.getByRole('button', { name: 'All Data' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Other range' }));
+      await act(async () =>
+        resolve({ earliestDate: '2006-11-27', today: '2026-11-28' })
+      );
+      expect(screen.getByTestId('search')).not.toHaveTextContent('startDate=');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['2021-11-28', false],
+      ['2021-11-27', true],
+    ])(
+      'warns only when %s is more than five calendar years ago',
+      async (earliestDate, warn) => {
+        mockGetReportHistory.mockResolvedValue({
+          earliestDate,
+          today: '2026-11-28',
+        });
+        renderReports();
+        fireEvent.click(screen.getByRole('button', { name: 'All Data' }));
+        await waitFor(() =>
+          expect(screen.getByTestId('search')).toHaveTextContent(
+            `startDate=${earliestDate}`
+          )
+        );
+        expect(Boolean(screen.queryByText(/longer than five years/))).toBe(
+          warn
+        );
+      }
+    );
   });
 
   it('shows the report while medications is on or its choice is loading, not while it is off', () => {

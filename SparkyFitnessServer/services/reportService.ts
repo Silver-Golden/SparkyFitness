@@ -320,6 +320,28 @@ async function getReportsData(
     // BMR Calculation
     if (userProfile && userPreferences) {
       const gender = userProfile.gender;
+      // Index the history once: scanning and sorting it for every nutrition day
+      // makes long reports quadratic, while each day needs only the latest reading.
+      // Keep the first reading at a timestamp, matching the stable sort previously used.
+      const measurementsByTime = new Map<number, MeasurementEntry>();
+      const measuredBmrByDay = new Map<string, number | string>();
+      for (const measurement of measurementData as MeasurementEntry[]) {
+        const time = new Date(measurement.entry_date).getTime();
+        if (!Number.isNaN(time) && !measurementsByTime.has(time)) {
+          measurementsByTime.set(time, measurement);
+        }
+        const day = String(measurement.entry_date).slice(0, 10);
+        if (
+          measurement.bmr !== null &&
+          measurement.bmr !== undefined &&
+          !measuredBmrByDay.has(day)
+        ) {
+          measuredBmrByDay.set(day, measurement.bmr);
+        }
+      }
+      const measurementTimes = [...measurementsByTime.keys()].sort(
+        (a, b) => a - b
+      );
       nutritionData.forEach((day: Record<string, unknown>) => {
         // The settings in force on that day, not today's (#1795).
         const dayPreferences = preferencesOnDay(
@@ -332,19 +354,22 @@ async function getReportsData(
           userProfile.date_of_birth,
           String(day.date).slice(0, 10)
         );
-        // Find the most recent measurement on or before the current day
-        const relevantMeasurements = (measurementData as MeasurementEntry[])
-          .filter(
-            (m: MeasurementEntry) =>
-              new Date(m.entry_date as string) <= new Date(day.date as string)
-          )
-
-          .sort(
-            // @ts-expect-error
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            (a: any, b: any) => new Date(b.entry_date) - new Date(a.entry_date)
-          );
-        const latestMeasurement = relevantMeasurements[0];
+        const dayTime = new Date(String(day.date)).getTime();
+        // Binary-search the pre-sorted measurements to find the latest reading at or before this report day without scanning the whole history per day.
+        let left = 0;
+        let right = measurementTimes.length;
+        while (left < right) {
+          const middle = Math.floor((left + right) / 2);
+          if (measurementTimes[middle] <= dayTime) {
+            left = middle + 1;
+          } else {
+            right = middle;
+          }
+        }
+        const latestMeasurement =
+          left > 0 && !Number.isNaN(dayTime)
+            ? measurementsByTime.get(measurementTimes[left - 1])
+            : undefined;
         const weight =
           latestMeasurement?.weight !== null &&
           latestMeasurement?.weight !== undefined
@@ -362,13 +387,7 @@ async function getReportsData(
             : undefined;
         // Exact date, unlike the body metrics above: a measured BMR describes the
         // day it was taken, so it is never carried forward onto later days.
-        const measuredBmr = (measurementData as MeasurementEntry[]).find(
-          (m: MeasurementEntry) =>
-            String(m.entry_date).slice(0, 10) ===
-              String(day.date).slice(0, 10) &&
-            m.bmr !== null &&
-            m.bmr !== undefined
-        )?.bmr;
+        const measuredBmr = measuredBmrByDay.get(String(day.date).slice(0, 10));
         let formulaBmr: number | null = null;
         if (weight && height && age && gender && bmrAlgorithm) {
           try {
@@ -383,8 +402,7 @@ async function getReportsData(
           } catch (error) {
             log(
               'warn',
-              // @ts-expect-error TS(2571): Object is of type 'unknown'.
-              `Could not calculate BMR for user ${targetUserId} on date ${day.date}: ${error.message}`
+              `Could not calculate BMR for user ${targetUserId} on date ${day.date}: ${error instanceof Error ? error.message : String(error)}`
             );
             formulaBmr = null;
           }
@@ -431,11 +449,11 @@ async function getReportsData(
     }));
 
     // Fetch titration steps in a single query (avoid N+1 pattern)
-    const medIds = new Set(medications.map((m: any) => m.id));
+    const medIds = new Set(medications.map((m: { id: string }) => m.id));
     const allTitrationSteps =
       await titrationRepository.listStepsForUser(targetUserId);
-    const titrationSteps = allTitrationSteps.filter((step: any) =>
-      medIds.has(step.medication_id)
+    const titrationSteps = allTitrationSteps.filter(
+      (step: { medication_id: string }) => medIds.has(step.medication_id)
     );
 
     return {
